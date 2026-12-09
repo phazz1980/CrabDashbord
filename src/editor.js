@@ -1288,6 +1288,32 @@
   $('zOut').addEventListener('click', function () { setZoom(userZoom - 0.1); });
   $('zReset').addEventListener('click', function () { setZoom(1); });
 
+  // Средняя кнопка мыши: перетягивание поля. Перехватываем до виджетов и отключаем автопрокрутку Windows.
+  var area = $('area'), panFrom = null;
+  area.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); });
+  area.addEventListener('pointerdown', function (e) {
+    if (e.button !== 1) return;
+    e.preventDefault(); e.stopPropagation();
+    panFrom = { x: e.clientX, y: e.clientY, sl: area.scrollLeft, st: area.scrollTop };
+    area.setPointerCapture(e.pointerId);
+    area.classList.add('panning');
+  }, true);
+  area.addEventListener('pointermove', function (e) {
+    if (!panFrom) return;
+    area.scrollLeft = panFrom.sl - (e.clientX - panFrom.x);
+    area.scrollTop = panFrom.st - (e.clientY - panFrom.y);
+  });
+  function endPan() { panFrom = null; area.classList.remove('panning'); }
+  area.addEventListener('pointerup', endPan);
+  area.addEventListener('pointercancel', endPan);
+  area.addEventListener('auxclick', function (e) { if (e.button === 1) e.preventDefault(); });
+  // Ctrl + колесо (и щипок на тачпаде): масштаб, без прокрутки страницы
+  area.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    setZoom(userZoom + (e.deltaY < 0 ? 0.1 : -0.1));
+  }, { passive: false });
+
   function fit() {
     var frame = $('frame'), avail = Math.max(200, $('area').clientWidth - 26);
     var previewMode = !edit || widthMode !== 'desktop';

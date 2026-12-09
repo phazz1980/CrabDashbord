@@ -358,3 +358,4 @@ body.view #stage { min-height: 0; }
 }
 
 .ed-zval { width: auto !important; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.ed-area.panning { cursor: grabbing; }

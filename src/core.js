@@ -198,7 +198,6 @@
         var n = w.bind[s.key];
         if (!n) { if (!s.optional) errs.push('Виджет ' + w.id + ': не привязан тег «' + s.label + '»'); }
         else if (!tags[n]) errs.push('Виджет ' + w.id + ': нет тега «' + n + '»');
-        else if (s.writable && !tags[n].writable) errs.push('Виджет ' + w.id + ': тег «' + n + '» не для записи');
       });
     });
     return errs;
@@ -247,7 +246,7 @@
   // ---------- Panel ----------
   function Panel(host, model, opts) {
     this.host = host;
-    this.opts = Object.assign({ edit: false, staleMs: 0, deadMs: 0, showHeader: false, page: 0 }, opts || {});
+    this.opts = Object.assign({ edit: false, staleMs: 0, deadMs: 0, writeHoldMs: 1500, showHeader: false, page: 0 }, opts || {});
     if (this.opts.showTitle) this.opts.showHeader = true; // old option name
     this.page = this.opts.page | 0;
     this.activeCard = 0;
@@ -256,6 +255,7 @@
     this._cardWraps = [];
     this._cardEls = [];
     this._lastDeckW = 0;
+    this._holdUntil = {};
     this.states = {};
     this.history = {};
     this.instances = {};
@@ -640,6 +640,8 @@
   Panel.prototype.update = function (values) {
     var list = CL.normalizeValues(values), now = Date.now(), touched = {}, self = this;
     list.forEach(function (x) {
+      // после записи из виджета не принимаем входящее значение этого тега writeHoldMs, чтобы устройство успело его применить
+      if ((self._holdUntil[x.tag] || 0) > now) return;
       var q = x.quality === 'stale' || x.quality === 'bad' ? x.quality : 'good';
       self.states[x.tag] = { value: x.value, quality: q, ts: now };
       self._record(x.tag, now, x.value, q);
@@ -666,6 +668,7 @@
   };
 
   Panel.prototype._emitWrite = function (tag, value, w) {
+    this._holdUntil[tag] = Date.now() + (this.opts.writeHoldMs | 0);
     this.host.dispatchEvent(new CustomEvent('writerequest', { detail: { tag: tag, value: value, widget: w.id } }));
   };
   Panel.prototype.onWrite = function (fn) {

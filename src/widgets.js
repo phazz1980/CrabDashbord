@@ -564,11 +564,13 @@
         if (inp) inp.addEventListener('input', function () { dirty = true; });
       });
       iDhcp.addEventListener('change', function () { if (iIp) iIp.disabled = iDhcp.checked; dirty = true; });
+      // тег без разрешения записи — не ошибка: соответствующее поле просто отключено
+      function canW(k) { return !!(ctx.bind[k] && latest[k] && latest[k].tag && latest[k].tag.writable); }
       saveBtn.addEventListener('click', function () {
-        if (ctx.bind.ssid && iSsid.value.trim()) ctx.write(ctx.bind.ssid, iSsid.value.trim());
-        if (ctx.bind.password && iPass.value) ctx.write(ctx.bind.password, iPass.value);
-        if (ctx.bind.dhcp) ctx.write(ctx.bind.dhcp, !!iDhcp.checked);
-        if (ctx.bind.ip && iIp && !iDhcp.checked && iIp.value.trim()) ctx.write(ctx.bind.ip, iIp.value.trim());
+        if (canW('ssid') && iSsid.value.trim()) ctx.write(ctx.bind.ssid, iSsid.value.trim());
+        if (canW('password') && iPass.value) ctx.write(ctx.bind.password, iPass.value);
+        if (canW('dhcp')) ctx.write(ctx.bind.dhcp, !!iDhcp.checked);
+        if (canW('ip') && iIp && !iDhcp.checked && iIp.value.trim()) ctx.write(ctx.bind.ip, iIp.value.trim());
         dirty = false;
       });
       return {
@@ -582,11 +584,12 @@
             if (v.dhcp && v.dhcp.name && v.dhcp.quality !== 'bad') iDhcp.checked = !!v.dhcp.value;
             if (iIp && v.ip && v.ip.name && v.ip.quality !== 'bad' && document.activeElement !== iIp) iIp.value = v.ip.value == null ? '' : String(v.ip.value);
           }
-          if (iIp) iIp.disabled = iDhcp.checked || !ctx.bind.ip;
-          iSsid.disabled = anyBind && !ctx.bind.ssid;
-          iPass.disabled = anyBind && !ctx.bind.password;
-          iDhcp.disabled = anyBind && !ctx.bind.dhcp;
-          saveBtn.disabled = !anyBind || anyBad;
+          var anyW = canW('ssid') || canW('password') || canW('dhcp') || canW('ip');
+          if (iIp) iIp.disabled = iDhcp.checked || !canW('ip');
+          iSsid.disabled = anyBind && !canW('ssid');
+          iPass.disabled = anyBind && !canW('password');
+          iDhcp.disabled = anyBind && !canW('dhcp');
+          saveBtn.disabled = !anyW || anyBad;
           setState(root, anyBad ? 'bad' : 'good', 'off');
         }
       };

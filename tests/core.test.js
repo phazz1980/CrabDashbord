@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, '..');
 const norm = (x) => JSON.parse(JSON.stringify(x));
 
 function loadCore() {
-  const sandbox = {};
+  const sandbox = { CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } } };
   vm.createContext(sandbox);
   for (const name of ['core.js', 'widgets.js', 'demo.js']) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', name), 'utf8'), sandbox, { filename: name });
@@ -122,7 +122,7 @@ describe('CrabLogic Widgets core & manifests', () => {
     });
     bad.widgets.push({ id: 'c', type: 'lamp', page: 0, card: 5, placed: true, x: 0, y: 0, w: 2, h: 2, bind: { value: 'RO' }, props: {} });
     const errs = CL.validate(bad);
-    assert.ok(errs.some((e) => e.includes('не для записи')));
+    assert.ok(!errs.some((e) => e.includes('не для записи')), 'read-only tag on an input widget is not an error');
     assert.ok(errs.some((e) => e.includes('выходит за сетку') && e.includes('b')));
     assert.ok(errs.some((e) => e.includes('выходит за сетку') && e.includes('d')));
     assert.ok(errs.some((e) => e.includes('не привязан тег')));
@@ -206,5 +206,25 @@ describe('CrabLogic Widgets core & manifests', () => {
 
     host.destroy();
     assert.equal(listeners.length, 0);
+  });
+});
+
+describe('Panel write hold', () => {
+  it('ignores incoming values of a tag for writeHoldMs after a write', () => {
+    const CL = loadCore();
+    const P = CL.Panel.prototype;
+    const refreshed = [];
+    const self = {
+      opts: { writeHoldMs: 200 }, states: {}, history: {}, subs: { t: ['w1'] }, _holdUntil: {},
+      host: { dispatchEvent() {} }, _record() {}, _refresh: (id) => refreshed.push(id),
+    };
+    P.update.call(self, { t: 1 });
+    assert.equal(self.states.t.value, 1);
+    P._emitWrite.call(self, 't', 5, { id: 'w1' });
+    P.update.call(self, { t: 0 });
+    assert.equal(self.states.t.value, 1, 'held');
+    self._holdUntil.t = Date.now() - 1;
+    P.update.call(self, { t: 0 });
+    assert.equal(self.states.t.value, 0, 'accepted after hold');
   });
 });

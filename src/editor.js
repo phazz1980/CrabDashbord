@@ -5,7 +5,7 @@
   var CL = window.CL, el = CL.util.el, isNum = CL.util.isNum;
   var $ = function (id) { return document.getElementById(id); };
   var LS_PANEL = 'cl.editor.panel', LS_CONN = 'cl.editor.conn';
-  var WIDTHS = { desktop: 1030, tablet: 720, phone: 360, 'phone-land': 740 };
+  var WIDTHS = { desktop: 1370, tablet: 720, phone: 360, 'phone-land': 740 };
   var WIDTH_MAP = {
     '': 'desktop', '768': 'tablet', '390': 'phone', '360': 'phone',
     desktop: 'desktop', tablet: 'tablet', phone: 'phone', 'phone-land': 'phone-land', landscape: 'phone-land'
@@ -909,7 +909,7 @@
         var curBound = w.bind[s.key] || '';
         var none = el('option', '', s.optional ? '— нет —' : '— не выбран —'); none.value = ''; sl.appendChild(none);
         model.tags.forEach(function (t) {
-          var ok = s.types.indexOf(t.type) >= 0 && (!s.writable || t.writable);
+          var ok = s.types.indexOf(t.type) >= 0; // тег без записи допустим: ввод у виджета просто отключается
           if (!ok && t.name !== curBound) return;
           var o = el('option', '', t.name + (ok ? '' : ' (не подходит)')); o.value = t.name; sl.appendChild(o);
         });

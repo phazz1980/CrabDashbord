@@ -39,10 +39,10 @@
 .cl-mi.on { background: var(--cl-accent); color: #fff; font-weight: 600; }
 .cl-mi-sys { border-top: 1px solid var(--cl-line); margin-top: 4px; padding-top: 8px; }
 
-/* card deck & fixed square grid: 3 cards/row desktop, 2 tablet, 1 swipeable phone */
+/* card deck & fixed square grid: 4 cards/row desktop, 2 tablet, 1 swipeable phone */
 .cl-deck {
   display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 8px;
-  max-width: calc(var(--cl-card-w) * 3 + 16px); margin: 0 auto;
+  max-width: calc(var(--cl-card-w) * 4 + 24px); margin: 0 auto;
 }
 .cl-slide { flex: 0 0 auto; }
 .cl-card-wrap { position: relative; }

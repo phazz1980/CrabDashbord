@@ -187,7 +187,8 @@ details.ed-taggrp:not([open]) > .ed-taggrp-h::before { transform: rotate(-90deg)
 }
 .ed-tab-add:hover { color: var(--e-text); background: var(--e-card); }
 
-.ed-area { flex: 1; min-height: 0; overflow: auto; padding: 12px; background: var(--e-surface); }
+/* scrollbar-gutter: иначе полоса прокрутки меняет clientWidth -> fit() меняет zoom -> высота -> полоса... (дрожание) */
+.ed-area { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 12px; background: var(--e-surface); }
 .ed-frame { margin: 0 auto; transform-origin: top center; }
 #stage {
   min-height: 460px; border: 1px solid var(--e-line); border-radius: 10px;

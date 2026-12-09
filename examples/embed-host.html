@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пример встраивания конструктора (Host SDK)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font: 13px/1.35 system-ui, sans-serif; color: #1e293b; background: #f1f4f9; }
+  .h-wrap { height: 100%; display: grid; grid-template-columns: 240px minmax(0, 1fr) 240px; }
+  .h-side { background: #f7f9fc; border-right: 1px solid #d3dce8; padding: 10px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+  .h-side.r { border-right: 0; border-left: 1px solid #d3dce8; }
+  .h-card { background: #eef3fb; border: 1px solid #d3dce8; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .h-card h3 { margin: 0 0 2px; font-size: 12.5px; }
+  .h-row { display: flex; gap: 4px; flex-wrap: wrap; }
+  button, input { font: inherit; border: 1px solid #d3dce8; border-radius: 7px; padding: 5px 8px; background: #fff; }
+  button { cursor: pointer; }
+  button.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+  .h-pal { display: flex; flex-direction: column; gap: 2px; }
+  .h-item { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border: 0; background: transparent; text-align: left; border-radius: 6px; cursor: grab; }
+  .h-item:hover { background: #dfe8f8; }
+  .h-center { position: relative; min-width: 0; min-height: 0; }
+  .h-catch { position: absolute; inset: 0; z-index: 5; }
+  pre { margin: 0; max-height: 200px; overflow: auto; font-size: 11px; background: #fff; padding: 6px; border-radius: 6px; border: 1px solid #d3dce8; }
+  .h-log { font-size: 11.5px; color: #475569; min-height: 2.6em; }
+</style>
+</head>
+<body>
+<div class="h-wrap">
+  <aside class="h-side">
+    <div class="h-card">
+      <h3>Хост-программа</h3>
+      <div style="font-size:12px;color:#475569">Внешнее приложение встраивает <code>index.html?embed=1</code> через <code>CrabDashHost.mount()</code>. Палитра справа строится динамически из манифестов.</div>
+      <div class="h-row">
+        <button id="bEdit" class="on">Правка</button>
+        <button id="bPc" class="on">ПК</button>
+        <button id="bTab">Планшет</button>
+        <button id="bMob">Телефон</button>
+      </div>
+      <label style="display:flex;flex-direction:column;gap:2px;font-size:12px">Заголовок
+        <input id="hTitle" value="Насосная станция">
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+        <input id="hSim" type="checkbox" checked> Подавать живые значения от хоста
+      </label>
+    </div>
+    <div class="h-card">
+      <h3>Последнее событие</h3>
+      <div id="log" class="h-log">Ожидание готовности iframe…</div>
+      <pre id="json">{}</pre>
+    </div>
+  </aside>
+
+  <main class="h-center" id="mountPoint">
+    <div id="dropCatch" class="h-catch" hidden></div>
+  </main>
+
+  <aside class="h-side r">
+    <div class="h-card">
+      <h3>Виджеты (<span id="mCount">0</span>)</h3>
+      <div id="pal" class="h-pal"></div>
+    </div>
+  </aside>
+</div>
+
+<script src="../src/host-sdk.js"></script>
+<script>
+(function () {
+  var pal = document.getElementById('pal'), log = document.getElementById('log'), json = document.getElementById('json');
+  var dropCatch = document.getElementById('dropCatch'), dragType = null, edit = true;
+
+  var host = window.CrabDashHost.mount(document.getElementById('mountPoint'), {
+    url: '../index.html?embed=1',
+    onReady: function (info) {
+      log.textContent = 'Готово (API v' + info.apiVersion + ', виджетов в библиотеке: ' + info.manifests.length + ')';
+      document.getElementById('mCount').textContent = info.manifests.length;
+      if (info.panel) {
+        document.getElementById('hTitle').value = info.panel.title || '';
+        json.textContent = JSON.stringify(info.panel, null, 2).slice(0, 1200);
+      }
+      pal.textContent = '';
+      info.manifests.slice().sort(function (a, b) { return a.title.localeCompare(b.title, 'ru'); }).forEach(function (m) {
+        var b = document.createElement('button');
+        b.className = 'h-item'; b.draggable = true; b.title = m.description;
+        b.innerHTML = '<span style="display:inline-flex;width:16px;height:16px;color:#64748b">' + (m.iconSvg || '') + '</span><span>' + m.title + '</span>';
+        b.addEventListener('dragstart', function (e) {
+          dragType = 'type:' + m.type;
+          e.dataTransfer.setData('text/plain', dragType);
+          dropCatch.hidden = false;
+        });
+        b.addEventListener('dragend', function () { dragType = null; dropCatch.hidden = true; });
+        b.addEventListener('dblclick', function () { host.addWidget(m.type); });
+        pal.appendChild(b);
+      });
+    },
+    onChange: function (panel) {
+      json.textContent = JSON.stringify(panel, null, 2).slice(0, 1200);
+    },
+    onWrite: function (cmd) {
+      log.textContent = 'Запрос записи от панели: ' + cmd.tag + ' = ' + JSON.stringify(cmd.value);
+      state[cmd.tag] = cmd.value;
+      if (document.getElementById('hSim').checked) host.updateValues(state);
+    }
+  });
+
+  dropCatch.addEventListener('dragover', function (e) { e.preventDefault(); });
+  dropCatch.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dropCatch.hidden = true;
+    if (dragType) host.dropAt(dragType, e.clientX, e.clientY);
+    dragType = null;
+  });
+
+  document.getElementById('bEdit').addEventListener('click', function () {
+    edit = !edit; this.classList.toggle('on', edit); host.setView({ edit: edit });
+  });
+  var wBtns = { bPc: 'desktop', bTab: 'tablet', bMob: 'phone' };
+  Object.keys(wBtns).forEach(function (id) {
+    document.getElementById(id).addEventListener('click', function () {
+      Object.keys(wBtns).forEach(function (k) { document.getElementById(k).classList.toggle('on', k === id); });
+      host.setView({ width: wBtns[id] });
+    });
+  });
+  document.getElementById('hTitle').addEventListener('input', function () {
+    host.setPageProps({ title: this.value });
+  });
+
+  var state = { 'Pump1.Run': true, 'Pump1.Fault': false, 'Valve.Open': false, 'Tank.Level': 62, 'Temp': 48, 'Setpoint.Temp': 60, 'Limit.Power': 75, 'Status.Text': 'Автомат', 'Comment': 'Линия 1' };
+  var t = 0;
+  setInterval(function () {
+    if (!document.getElementById('hSim').checked) return;
+    t += 0.5;
+    state['Tank.Level'] = +(55 + 25 * Math.sin(t / 4)).toFixed(1);
+    state['Temp'] = +(45 + 15 * Math.cos(t / 5)).toFixed(1);
+    host.updateValues(state);
+  }, 800);
+})();
+</script>
+</body>
+</html>

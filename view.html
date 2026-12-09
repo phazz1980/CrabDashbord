@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Панель</title>
+<link rel="stylesheet" href="src/core.css">
+<style>
+  html, body { margin: 0; min-height: 100%; background: #f3f4f5; }
+  body.dark { background: #1c2024; }
+  #bar { position: fixed; right: 8px; bottom: 8px; font: 12px system-ui, sans-serif; padding: 4px 8px; border-radius: 6px; background: #2a2f35; color: #fff; opacity: .85; max-width: 80vw; z-index: 30; }
+  #bar.ok { background: #2f9e5b; } #bar.err { background: #d13b3b; }
+  #msg { padding: 24px; font: 14px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div id="panel"></div>
+<div id="bar">загрузка…</div>
+<script src="src/core.js"></script>
+<script src="src/widgets.js"></script>
+<script src="src/adapters.js"></script>
+<script>
+/* Viewer: opens a panel JSON and connects it to a data source. Query parameters:
+ *   panel=<url>   panel JSON (default /api/panel)
+ *   adapter=http|ws|post|sim   (default http)    url=<ws url>   base=<http base>   interval=<ms>
+ *   token=<write password>   dark=1   stale=<ms> (mark values older than this as stale) */
+(function () {
+  var q = new URLSearchParams(location.search), bar = document.getElementById('bar');
+  var type = q.get('adapter') || 'http';
+  function say(t, c) { bar.textContent = t; bar.className = c || ''; }
+  fetch(q.get('panel') || '/api/panel', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(start)
+    .catch(function (e) {
+      document.getElementById('panel').innerHTML = '<div id="msg">Не удалось загрузить панель: ' + e.message +
+        '.<br>Сохраните панель на мост в редакторе («Связь» → «Отправить панель на мост») или укажите ?panel=…</div>';
+      say('нет панели', 'err');
+    });
+  function start(json) {
+    var model = CL.migrate(json);
+    if (q.get('dark') === '1') { model.theme = 'dark'; document.body.classList.add('dark'); }
+    var panel = new CL.Panel(document.getElementById('panel'), model, { showHeader: true, staleMs: +q.get('stale') || 0 });
+    var A = CL.adapters[type];
+    var adapter = new A({
+      getTags: function () { return model.tags; },
+      base: q.get('base') || '', url: q.get('url'), interval: +q.get('interval') || 1000,
+      token: function () {
+        var t = q.get('token') || sessionStorage.getItem('clTok');
+        if (t == null) { t = prompt('Пароль записи команд') || ''; sessionStorage.setItem('clTok', t); }
+        return t;
+      }
+    });
+    CL.bind(panel, adapter, {
+      onStatus: function (s) { say(s.state === 'connected' ? 'на связи' : s.state === 'error' ? 'нет связи' : s.state, s.state === 'connected' ? 'ok' : 'err'); },
+      onError: function (m) { if (/401/.test(m)) sessionStorage.removeItem('clTok'); say(m, 'err'); }
+    });
+    adapter.connect();
+    CL.exposeApi({ update: function (v) { panel.update(v); }, onWrite: function (f) { return panel.onWrite(f); }, getPanel: function () { return model; }, setPage: function (i) { panel.setPage(i); } });
+  }
+})();
+</script>
+</body>
+</html>

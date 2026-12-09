@@ -1278,6 +1278,16 @@
   });
 
   // ---------- view modes + toolbar ----------
+  var userZoom = 1;
+  function setZoom(z) {
+    userZoom = Math.round(Math.max(0.5, Math.min(2, z)) * 10) / 10;
+    $('zReset').textContent = Math.round(userZoom * 100) + '%';
+    fit();
+  }
+  $('zIn').addEventListener('click', function () { setZoom(userZoom + 0.1); });
+  $('zOut').addEventListener('click', function () { setZoom(userZoom - 0.1); });
+  $('zReset').addEventListener('click', function () { setZoom(1); });
+
   function fit() {
     var frame = $('frame'), avail = Math.max(200, $('area').clientWidth - 26);
     var previewMode = !edit || widthMode !== 'desktop';
@@ -1288,10 +1298,10 @@
     var w = WIDTHS[widthMode];
     if (widthMode === 'desktop' && avail >= w) {
       frame.style.width = '100%';
-      frame.style.zoom = 1;
+      frame.style.zoom = userZoom;
     } else {
       frame.style.width = w + 'px';
-      frame.style.zoom = Math.min(1, avail / w);
+      frame.style.zoom = Math.min(1, avail / w) * userZoom;
     }
     panel._fitScale();
   }

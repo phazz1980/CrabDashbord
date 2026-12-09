@@ -356,3 +356,5 @@ body.view #stage { min-height: 0; }
   .ed-left { border-right: 0; border-bottom: 1px solid var(--e-line); }
   .ed-right { border-left: 0; border-top: 1px solid var(--e-line); }
 }
+
+.ed-zval { width: auto !important; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; }

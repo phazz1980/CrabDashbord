@@ -31,18 +31,57 @@
       track.appendChild(el('span', 'cl-swknob'));
       btn.appendChild(track);
       root.appendChild(btn);
-      var name = ctx.bind.value, cur = false;
+      var name = ctx.bind.value, cur = false, pending = null, timer = 0, lastQuality = 'good';
+      var isWritable = false, touched = false;
+      function render(quality) {
+        var shown = pending !== null ? pending : cur;
+        root.classList.toggle('cl-pending', pending !== null);
+        btn.setAttribute('aria-checked', shown ? 'true' : 'false');
+        setState(root, quality, quality !== 'bad' && shown ? 'ok' : 'off');
+      }
       btn.addEventListener('click', function () {
-        if (!btn.disabled && name) ctx.write(name, !cur);
+        if (btn.disabled || !name) return;
+        if (!isWritable) {
+          touched = true;
+          cur = !cur;
+          pending = null;
+          clearTimeout(timer);
+          render(lastQuality);
+          return;
+        }
+        var next = !(pending !== null ? pending : cur);
+        pending = next;
+        clearTimeout(timer);
+        render(lastQuality);
+        ctx.write(name, next);
+        timer = setTimeout(function () {
+          pending = null;
+          render(lastQuality);
+        }, 1500);
       });
       return {
         el: root,
         update: function (v) {
           var x = v.value, bad = x.quality === 'bad';
+          lastQuality = x.quality;
+          isWritable = !!(x.tag && x.tag.writable);
+          btn.disabled = !x.tag || bad;
+          if (!isWritable) {
+            pending = null;
+            clearTimeout(timer);
+            if (!touched) cur = !!x.value;
+            render(x.quality);
+            return;
+          }
           cur = !!x.value;
-          btn.disabled = !(x.tag && x.tag.writable) || bad;
-          btn.setAttribute('aria-checked', cur ? 'true' : 'false');
-          setState(root, x.quality, !bad && cur ? 'ok' : 'off');
+          if (bad || (pending !== null && cur === pending)) {
+            pending = null;
+            clearTimeout(timer);
+          }
+          render(x.quality);
+        },
+        destroy: function () {
+          clearTimeout(timer);
         }
       };
     }
@@ -324,6 +363,89 @@
           }
           setState(root, x.quality, 'off');
           sync();
+        }
+      };
+    }
+  });
+
+  // 11b. Select (Выпадающий список)
+  CL.registerWidget({
+    type: 'select', title: 'Выпадающий список', icon: 'select',
+    description: 'Выбор значения из выпадающего списка (число или строка) с отправкой записи.',
+    size: { w: 12, h: 4 }, minSize: { w: 6, h: 3 }, phoneFull: true,
+    tags: [{ key: 'value', label: 'Тег', types: ['number', 'string'], writable: false }],
+    props: [
+      { key: 'label', label: 'Подпись', type: 'text', default: 'Режим' },
+      { key: 'options', label: 'Пункты (значение=текст через ;)', type: 'text', default: '0=Выкл; 1=Авто; 2=Ручной' },
+      { key: 'fontSize', label: 'Размер шрифта, px', type: 'number', default: null, min: 8, max: 48, step: 1 }
+    ],
+    create: function (ctx) {
+      var p = ctx.props, root = el('div', 'cl-select');
+      labelEl(root, p.label);
+      var sel = el('select', 'cl-sel');
+      if (isNum(p.fontSize) && p.fontSize > 0) sel.style.fontSize = Math.max(8, Math.min(48, p.fontSize)) + 'px';
+      var rawOpts = String(p.options || '').split(/[;\n]/);
+      rawOpts.forEach(function (part) {
+        var s = part.trim();
+        if (!s) return;
+        var eq = s.indexOf('=');
+        var val = eq >= 0 ? s.slice(0, eq).trim() : s;
+        var text = eq >= 0 ? s.slice(eq + 1).trim() : s;
+        var o = el('option', '', text || val);
+        o.value = val;
+        sel.appendChild(o);
+      });
+      root.appendChild(sel);
+
+      var name = ctx.bind.value, cur = '', pending = null, timer = 0, tagDef = null;
+      var isWritable = false, touched = false;
+      function render() {
+        sel.classList.toggle('cl-pending', pending !== null);
+        var target = pending !== null ? pending : cur;
+        if (target !== '' && sel.value !== String(target)) sel.value = String(target);
+      }
+      sel.addEventListener('change', function () {
+        if (sel.disabled || !name) return;
+        var raw = sel.value;
+        if (!isWritable) {
+          touched = true;
+          cur = raw;
+          pending = null;
+          clearTimeout(timer);
+          render();
+          return;
+        }
+        var outVal = tagDef && tagDef.type === 'number' && raw !== '' && isFinite(Number(raw)) ? Number(raw) : raw;
+        pending = String(raw);
+        clearTimeout(timer);
+        render();
+        ctx.write(name, outVal);
+        timer = setTimeout(function () {
+          pending = null;
+          render();
+        }, 1500);
+      });
+      return {
+        el: root,
+        destroy: function () { clearTimeout(timer); },
+        update: function (v) {
+          var x = v.value, bad = x.quality === 'bad';
+          tagDef = x.tag;
+          isWritable = !!(tagDef && tagDef.writable);
+          sel.disabled = !tagDef || bad;
+          if (!isWritable) {
+            pending = null;
+            clearTimeout(timer);
+            if (!touched && x.value != null) cur = String(x.value);
+            render();
+            return;
+          }
+          cur = x.value == null ? '' : String(x.value);
+          if (bad || (pending !== null && cur === pending)) {
+            pending = null;
+            clearTimeout(timer);
+          }
+          render();
         }
       };
     }

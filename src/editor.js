@@ -109,6 +109,32 @@
   }
 
   // ---------- left panel: page settings + tags ----------
+  function fillSystemTagSelect(sel, type, current) {
+    if (!sel) return;
+    sel.textContent = '';
+    var none = el('option', '', '— не выбран —');
+    none.value = '';
+    sel.appendChild(none);
+    var found = !current;
+    model.tags.forEach(function (t) {
+      if (t.type !== type && t.name !== current) return;
+      var ok = t.type === type;
+      var o = el('option', '', t.name + (ok ? '' : ' (не подходит)'));
+      o.value = t.name;
+      sel.appendChild(o);
+      if (t.name === current) found = true;
+    });
+    if (current && !found) {
+      var miss = el('option', '', current + ' (удалён)');
+      miss.value = current;
+      sel.appendChild(miss);
+    }
+    sel.value = current || '';
+  }
+  function syncSystemTagSelects() {
+    fillSystemTagSelect($('pSoundTag'), 'bool', model.soundTag || '');
+    fillSystemTagSelect($('pNotifyTag'), 'string', model.notifyTag || '');
+  }
   function syncPageFields() {
     if ($('pEnabled')) $('pEnabled').checked = model.enabled !== false;
     if (document.activeElement !== $('pTitle')) $('pTitle').value = model.title;
@@ -129,6 +155,7 @@
     $('pCardClear').hidden = !cVal;
     $('pCardInherit').checked = cVal === 'inherit';
     if (document.activeElement !== $('pRows')) $('pRows').value = String(gridRows());
+    syncSystemTagSelects();
   }
   if ($('pEnabled')) $('pEnabled').addEventListener('change', function () { change(function () { model.enabled = $('pEnabled').checked; }, null, {}); });
   $('pTitle').addEventListener('input', function () { change(function () { model.title = $('pTitle').value || 'Панель управления'; }, 'title', {}); });
@@ -183,6 +210,8 @@
     change(function () { model.cardBg = $('pCardInherit').checked ? 'inherit' : ''; }, 'cardBg', { pageFields: true });
   });
   $('pTiles').addEventListener('change', function () { change(function () { model.tiles = $('pTiles').checked; }, null, {}); });
+  if ($('pSoundTag')) $('pSoundTag').addEventListener('change', function () { change(function () { model.soundTag = $('pSoundTag').value; }, null, {}); });
+  if ($('pNotifyTag')) $('pNotifyTag').addEventListener('change', function () { change(function () { model.notifyTag = $('pNotifyTag').value; }, null, {}); });
   $('pRows').addEventListener('change', function () {
     var v = parseInt($('pRows').value, 10);
     if (!isFinite(v)) { $('pRows').value = String(gridRows()); return; }
@@ -241,6 +270,7 @@
   }
   var tagGroupOpen = {};
   function renderTags() {
+    syncSystemTagSelects();
     var box = $('tags');
     box.textContent = '';
     $('tagCount').textContent = String(model.tags.length);
@@ -1574,7 +1604,7 @@
       if (p && 'value' in p) batch[k] = p.value;
     });
     model.widgets.forEach(function (w) {
-      var port = w.type === 'switch' || w.type === 'slider' || w.type === 'setpoint' || w.type === 'text_input' ? w.id + '.out' : w.id + '.in';
+      var port = w.type === 'switch' || w.type === 'slider' || w.type === 'setpoint' || w.type === 'text_input' || w.type === 'select' ? w.id + '.out' : w.id + '.in';
       if (w.bind.value && simPorts[port] && 'value' in simPorts[port]) batch[w.bind.value] = simPorts[port].value;
     });
     panel.update(batch);

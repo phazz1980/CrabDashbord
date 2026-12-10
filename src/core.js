@@ -58,6 +58,7 @@
     tank: '<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M6 12h12"/>',
     text: '<path d="M5 6h14M12 6v13M9 19h6"/>',
     text_input: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4"/>',
+    select: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M15 11l2 2 2-2M7 12h5"/>',
     label: '<path d="M5 5v14M19 5v14M5 12h14"/>',
     clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
     icon: '<path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z"/>',
@@ -75,7 +76,7 @@
     led: 'lamp', value: 'number', input: 'setpoint', chart: 'trend',
     lamp: 'lamp', button: 'button', number: 'number', setpoint: 'setpoint', trend: 'trend',
     switch: 'switch', slider: 'slider', gauge: 'gauge', tank: 'tank',
-    text: 'text', text_input: 'text_input', label: 'label', clock: 'clock',
+    text: 'text', text_input: 'text_input', select: 'select', dropdown: 'select', label: 'label', clock: 'clock',
     icon: 'icon', shape: 'shape', image: 'image', net: 'net'
   };
   CL.resolveType = function (t) {
@@ -151,6 +152,8 @@
     m.bg = typeof m.bg === 'string' ? m.bg : '';
     m.cardBg = typeof m.cardBg === 'string' ? m.cardBg : '';
     m.tiles = m.tiles !== false;
+    m.soundTag = typeof m.soundTag === 'string' ? m.soundTag : '';
+    m.notifyTag = typeof m.notifyTag === 'string' ? m.notifyTag : '';
     m.widgets.forEach(function (w) {
       w.type = CL.resolveType(w.type);
       var def = CL.widgets[w.type];

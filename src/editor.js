@@ -5,10 +5,12 @@
   var CL = window.CL, el = CL.util.el, isNum = CL.util.isNum;
   var $ = function (id) { return document.getElementById(id); };
   var LS_PANEL = 'cl.editor.panel', LS_CONN = 'cl.editor.conn';
-  var WIDTHS = { desktop: 1370, tablet: 720, phone: 360, 'phone-land': 740 };
+  var LS_HIDE_LEFT = 'cl.editor.hideLeft', LS_HIDE_RIGHT = 'cl.editor.hideRight';
+  var WIDTHS = { desktop: 1370, tablet: 720, 'tablet-land': 1048, phone: 360, 'phone-land': 740 };
   var WIDTH_MAP = {
-    '': 'desktop', '768': 'tablet', '390': 'phone', '360': 'phone',
-    desktop: 'desktop', tablet: 'tablet', phone: 'phone', 'phone-land': 'phone-land', landscape: 'phone-land'
+    '': 'desktop', '768': 'tablet', '1024': 'tablet-land', '390': 'phone', '360': 'phone',
+    desktop: 'desktop', tablet: 'tablet', 'tablet-land': 'tablet-land',
+    phone: 'phone', 'phone-land': 'phone-land', landscape: 'phone-land'
   };
 
   var qp = new URLSearchParams(location.search);
@@ -108,9 +110,9 @@
 
   // ---------- left panel: page settings + tags ----------
   function syncPageFields() {
-    $('pEnabled').checked = model.enabled !== false;
+    if ($('pEnabled')) $('pEnabled').checked = model.enabled !== false;
     if (document.activeElement !== $('pTitle')) $('pTitle').value = model.title;
-    if (document.activeElement !== $('pPages')) $('pPages').value = model.pages.join('; ');
+    if ($('pPages') && document.activeElement !== $('pPages')) $('pPages').value = model.pages.join('; ');
     if (document.activeElement !== $('pPass')) $('pPass').value = model.password || '';
     $('pSystem').checked = model.system !== false;
     var bgVal = model.bg || '';
@@ -128,7 +130,7 @@
     $('pCardInherit').checked = cVal === 'inherit';
     if (document.activeElement !== $('pRows')) $('pRows').value = String(gridRows());
   }
-  $('pEnabled').addEventListener('change', function () { change(function () { model.enabled = $('pEnabled').checked; }, null, {}); });
+  if ($('pEnabled')) $('pEnabled').addEventListener('change', function () { change(function () { model.enabled = $('pEnabled').checked; }, null, {}); });
   $('pTitle').addEventListener('input', function () { change(function () { model.title = $('pTitle').value || 'Панель управления'; }, 'title', {}); });
   $('pPass').addEventListener('input', function () { change(function () { model.password = $('pPass').value; }, 'pass', {}); });
   $('pSystem').addEventListener('change', function () { change(function () { model.system = $('pSystem').checked; }, null, {}); });
@@ -188,7 +190,7 @@
     $('pRows').value = String(v);
     change(function () { model.grid = model.grid || { cols: CL.COLS, rows: CL.ROWS, cell: CL.CELL }; model.grid.rows = v; }, 'rows', { pageFields: true, check: true });
   });
-  $('pPages').addEventListener('change', function () {
+  if ($('pPages')) $('pPages').addEventListener('change', function () {
     var list = $('pPages').value.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
     if (!list.length) { $('pPages').value = model.pages.join('; '); return; }
     change(function () {
@@ -237,6 +239,7 @@
     });
     if ($('propsDlg').open && propsId && find(propsId)) renderPropsDialog();
   }
+  var tagGroupOpen = {};
   function renderTags() {
     var box = $('tags');
     box.textContent = '';
@@ -258,7 +261,8 @@
 
     order.forEach(function (grp) {
       var det = el('details', 'ed-taggrp');
-      det.open = true;
+      det.open = tagGroupOpen[grp.key] !== false;
+      det.addEventListener('toggle', function () { tagGroupOpen[grp.key] = det.open; });
       var sum = el('summary', 'ed-taggrp-h');
       sum.appendChild(el('span', 'ed-taggrp-t', grp.title));
       sum.appendChild(el('span', 'ed-cnt', String(buckets[grp.key].length)));
@@ -791,8 +795,15 @@
       sel = null;
     });
   }
+  function positionContextMenu(m, x, y) {
+    m.hidden = false;
+    var mr = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(window.innerWidth - mr.width - 8, x)) + 'px';
+    m.style.top = Math.max(8, Math.min(window.innerHeight - mr.height - 8, y)) + 'px';
+  }
   function openTabMenu(idx, x, y) {
     var m = $('tabMenu');
+    m.className = 'ed-menu';
     m.textContent = '';
     function item(lbl, fn, disabled) {
       var b = el('button', '', lbl);
@@ -808,12 +819,73 @@
     item('Сдвинуть вправо', function () { movePage(idx, idx + 1); }, idx === model.pages.length - 1);
     m.appendChild(el('hr'));
     item('Удалить страницу', function () { deletePage(idx); }, model.pages.length <= 1);
-    m.hidden = false;
-    m.style.left = Math.min(window.innerWidth - 190, x) + 'px';
-    m.style.top = Math.min(window.innerHeight - 160, y) + 'px';
+    positionContextMenu(m, x, y);
+  }
+  function openStageMenu(x, y, widgetId) {
+    var m = $('tabMenu');
+    m.className = 'ed-menu ed-ctxmenu';
+    m.textContent = '';
+    var cell = cellAt(x, y);
+    var gx = cell ? cell.x : undefined, gy = cell ? cell.y : undefined, gcard = cell ? cell.card : undefined;
+
+    function addAct(lbl, fn, cls) {
+      var b = el('button', cls || '', lbl);
+      b.type = 'button';
+      b.addEventListener('click', function () { m.hidden = true; fn(); });
+      m.appendChild(b);
+    }
+
+    var w = widgetId && find(widgetId);
+    if (w) {
+      select(w.id);
+      m.appendChild(el('div', 'ed-menu-h', 'Виджет'));
+      addAct('Свойства…', function () { openProps(w.id); });
+      addAct('Дублировать', function () { duplicateSel(); });
+      addAct('Убрать с сетки', function () {
+        change(function () { w.placed = false; });
+        select(null);
+      });
+      addAct('Удалить', function () { deleteSel(); }, 'ed-ctx-del');
+      m.appendChild(el('hr'));
+    }
+
+    function addWidgetItem(iconSvg, label, onClick) {
+      var b = el('button', 'ed-ctx-item');
+      b.type = 'button';
+      var ic = el('span', 'ed-palicon');
+      ic.innerHTML = iconSvg || '';
+      b.appendChild(ic);
+      b.appendChild(el('span', 'ed-palname', label));
+      b.addEventListener('click', function () { m.hidden = true; onClick(); });
+      m.appendChild(b);
+    }
+
+    var unplaced = model.widgets.filter(function (u) { return u.placed === false; });
+    if (unplaced.length) {
+      m.appendChild(el('div', 'ed-menu-h', 'Не размещённые'));
+      unplaced.forEach(function (u) {
+        var ud = CL.widgets[u.type];
+        addWidgetItem(
+          ud && ud.iconSvg,
+          (u.props && u.props.label) || (ud ? ud.title : u.type),
+          function () { placeWidget(u.id, gx, gy, gcard); }
+        );
+      });
+      m.appendChild(el('hr'));
+    }
+
+    m.appendChild(el('div', 'ed-menu-h', 'Вставить виджет'));
+    sortedManifests().forEach(function (d) {
+      addWidgetItem(d.iconSvg, d.title, function () { addWidget(d.type, gx, gy, gcard); });
+    });
+
+    positionContextMenu(m, x, y);
   }
   document.addEventListener('pointerdown', function (e) {
     if (!$('tabMenu').hidden && !$('tabMenu').contains(e.target)) $('tabMenu').hidden = true;
+  });
+  $('area').addEventListener('scroll', function () {
+    if (!$('tabMenu').hidden) $('tabMenu').hidden = true;
   });
 
   // ---------- modal widget properties dialog ----------
@@ -1153,6 +1225,15 @@
     if (item) openProps(item.dataset.id);
   });
 
+  $('stage').addEventListener('contextmenu', function (e) {
+    if (!edit || curPage < 0) return;
+    if (e.target.closest('.cl-card-tools, .ed-card-add, .ed-card-ren, .cl-menu, .cl-menulist, .cl-dots')) return;
+    if (!e.target.closest('.cl-card')) return;
+    e.preventDefault();
+    var item = e.target.closest('.cl-item');
+    openStageMenu(e.clientX, e.clientY, item ? item.dataset.id : null);
+  });
+
   $('stage').addEventListener('pointerdown', function (e) {
     if (!edit || e.button > 0) return;
     if (e.target.closest('.cl-card-tools, .ed-card-add, .ed-card-ren, .cl-menu, .cl-menulist, .cl-dots')) return;
@@ -1251,6 +1332,7 @@
   });
 
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('tabMenu').hidden) { $('tabMenu').hidden = true; return; }
     if ($('propsDlg').open || $('connDlg').open || $('tagDlg').open) return;
     var t = e.target.tagName;
     if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return;
@@ -1318,9 +1400,12 @@
     var frame = $('frame'), avail = Math.max(200, $('area').clientWidth - 26);
     var previewMode = !edit || widthMode !== 'desktop';
     var isLand = widthMode === 'phone-land';
+    var isTabLand = widthMode === 'tablet-land';
     frame.classList.toggle('dev', previewMode);
     frame.classList.toggle('phone-land', isLand);
+    frame.classList.toggle('tablet-land', isTabLand);
     panel.host.classList.toggle('cl-phone-land', isLand);
+    panel.host.classList.toggle('cl-tablet-land', isTabLand);
     var w = WIDTHS[widthMode];
     if (widthMode === 'desktop' && avail >= w) {
       frame.style.width = '100%';
@@ -1338,9 +1423,10 @@
     if (typeof v.theme === 'string') { model.theme = v.theme === 'dark' ? 'dark' : 'light'; save(); }
     if (isNum(v.page)) curPage = Math.max(-1, Math.min(model.pages.length - 1, v.page | 0));
     panel.host.classList.toggle('cl-phone-land', widthMode === 'phone-land');
+    panel.host.classList.toggle('cl-tablet-land', widthMode === 'tablet-land');
     panel.setEdit(edit);
     panel.page = curPage;
-    $('chkEdit').checked = edit;
+    if ($('chkEdit')) $('chkEdit').checked = edit;
     Array.prototype.forEach.call($('modes').children, function (b) { b.classList.toggle('on', b.dataset.mode === widthMode); });
     panel.setModel(model);
     decorate();
@@ -1348,7 +1434,44 @@
     if (simPorts) pushSim();
     fit();
   }
-  $('chkEdit').addEventListener('change', function () { setView({ edit: $('chkEdit').checked }); });
+  if ($('chkEdit')) $('chkEdit').addEventListener('change', function () { setView({ edit: $('chkEdit').checked }); });
+
+  // Collapsible side panels
+  var hideLeft = false, hideRight = false;
+  if (!noStorage) {
+    try {
+      hideLeft = localStorage.getItem(LS_HIDE_LEFT) === '1';
+      hideRight = localStorage.getItem(LS_HIDE_RIGHT) === '1';
+    } catch (e) { /* ignore */ }
+  }
+  function syncSidePanels() {
+    document.body.classList.toggle('hide-left', hideLeft);
+    document.body.classList.toggle('hide-right', hideRight);
+    if ($('bToggleLeft')) {
+      $('bToggleLeft').classList.toggle('on', !hideLeft);
+      $('bToggleLeft').title = hideLeft ? 'Показать панель «Проект»' : 'Скрыть панель «Проект»';
+    }
+    if ($('bToggleRight')) {
+      $('bToggleRight').classList.toggle('on', !hideRight);
+      $('bToggleRight').title = hideRight ? 'Показать панель «Виджеты»' : 'Скрыть панель «Виджеты»';
+    }
+    fit();
+  }
+  if ($('bToggleLeft')) {
+    $('bToggleLeft').addEventListener('click', function () {
+      hideLeft = !hideLeft;
+      if (!noStorage) { try { localStorage.setItem(LS_HIDE_LEFT, hideLeft ? '1' : '0'); } catch (e) {} }
+      syncSidePanels();
+    });
+  }
+  if ($('bToggleRight')) {
+    $('bToggleRight').addEventListener('click', function () {
+      hideRight = !hideRight;
+      if (!noStorage) { try { localStorage.setItem(LS_HIDE_RIGHT, hideRight ? '1' : '0'); } catch (e) {} }
+      syncSidePanels();
+    });
+  }
+  syncSidePanels();
   $('modes').addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-mode]');
     if (btn) setView({ width: btn.dataset.mode });

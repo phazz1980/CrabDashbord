@@ -421,7 +421,7 @@
       var cw = card.offsetWidth || 332;
       var ch = card.offsetHeight || 634;
       var sc = 1;
-      if (isLand) sc = Math.floor(Math.max(0.5, Math.min(3, avail / cw)) * 10000) / 10000;
+      if (isLand) sc = Math.floor(Math.max(0.45, Math.min(1, (avail - 8) / (2 * cw))) * 10000) / 10000;
       else if (avail < cw) sc = Math.floor(Math.max(0.5, avail / cw) * 10000) / 10000;
       if (Math.abs(sc - 1) > 0.001) {
         card.style.transformOrigin = 'top left';

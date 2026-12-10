@@ -28,22 +28,25 @@
 .cl-menu:hover { border-color: var(--cl-accent); }
 .cl-title { font-size: 16px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cl-menulist {
-  position: absolute; left: 2px; top: 44px; z-index: 20; min-width: 180px; padding: 4px;
-  background: var(--cl-surface); border: var(--cl-lw) solid var(--cl-line); border-radius: var(--cl-r);
+  position: absolute; left: 2px; top: 40px; z-index: 20; min-width: 148px; padding: 3px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--cl-surface); border: 1px solid var(--cl-line); border-radius: var(--cl-r);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
 }
 .cl-mi {
   display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--cl-text);
-  padding: 8px 10px; border-radius: 4px; font: inherit; cursor: pointer;
+  padding: 4px 8px; border-radius: 4px; font: inherit; font-size: 13px; line-height: 1.25; cursor: pointer;
 }
 .cl-mi:hover { background: var(--cl-bg); }
 .cl-mi.on { background: var(--cl-accent); color: #fff; font-weight: 600; }
-.cl-mi-sys { border-top: 1px solid var(--cl-line); margin-top: 4px; padding-top: 8px; }
+.cl-mi-sys { border-top: 1px solid var(--cl-line); margin-top: 2px; padding-top: 5px; }
 
-/* card deck & fixed square grid: 4 cards/row desktop, 2 tablet, 1 swipeable phone */
+/* card deck & fixed square grid: 4 cards/row desktop, 3 tablet-land, 2 tablet / phone-land, 1 swipeable phone */
 .cl-deck {
   display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 8px;
   max-width: calc(var(--cl-card-w) * 4 + 24px); margin: 0 auto;
 }
+.cl-panel.cl-tablet-land .cl-deck { max-width: calc(var(--cl-card-w) * 3 + 16px); }
 .cl-slide { flex: 0 0 auto; }
 .cl-card-wrap { position: relative; }
 .cl-card {
@@ -109,7 +112,7 @@
   .cl-panel:not(.cl-edit) .cl-item[data-hm] { display: none; }
 }
 
-/* phone landscape: 1 swipeable card stretched proportionally by width + vertical scroll */
+/* phone landscape: 2 cards in one row, scaled proportionally on narrow screens + vertical scroll */
 .cl-panel.cl-land .cl-head,
 .cl-panel.cl-phone-land .cl-head {
   position: sticky; top: 0; z-index: 18; background: var(--cl-bg);
@@ -120,20 +123,16 @@
 .cl-panel.cl-land .cl-title,
 .cl-panel.cl-phone-land .cl-title { flex: 1 1 0; min-width: 0; text-align: left; font-size: 15px; }
 .cl-panel.cl-land .cl-dots.has-many,
-.cl-panel.cl-phone-land .cl-dots.has-many { display: inline-flex; margin-left: auto; }
+.cl-panel.cl-phone-land .cl-dots.has-many { display: none; }
 .cl-panel.cl-land .cl-deck,
 .cl-panel.cl-phone-land .cl-deck {
-  flex-wrap: nowrap; justify-content: flex-start; max-width: none;
-  overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 0;
-  touch-action: pan-x pan-y;
+  flex-wrap: wrap; justify-content: center; gap: 8px;
+  max-width: none; overflow-x: visible; overflow-y: visible;
 }
-.cl-panel.cl-land .cl-deck::-webkit-scrollbar,
-.cl-panel.cl-phone-land .cl-deck::-webkit-scrollbar { display: none; }
 .cl-panel.cl-land .cl-slide,
 .cl-panel.cl-phone-land .cl-slide {
-  flex: 0 0 100%; width: 100%; overflow: hidden; scroll-snap-align: center; scroll-snap-stop: always;
-  display: flex; justify-content: center; align-items: flex-start;
+  flex: 0 0 auto; width: auto; overflow: visible;
+  display: block;
 }
 .cl-panel.cl-land:not(.cl-edit) .cl-item[data-hm],
 .cl-panel.cl-phone-land:not(.cl-edit) .cl-item[data-hm] { display: none; }
@@ -144,17 +143,14 @@
   }
   .cl-panel:not(.cl-edit) .cl-menu { position: static; transform: none; flex: 0 0 auto; }
   .cl-panel:not(.cl-edit) .cl-title { flex: 1 1 0; min-width: 0; text-align: left; font-size: 15px; }
-  .cl-panel:not(.cl-edit) .cl-dots.has-many { display: inline-flex; margin-left: auto; }
+  .cl-panel:not(.cl-edit) .cl-dots.has-many { display: none; }
   .cl-panel:not(.cl-edit) .cl-deck {
-    flex-wrap: nowrap; justify-content: flex-start; max-width: none;
-    overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 0;
-    touch-action: pan-x pan-y;
+    flex-wrap: wrap; justify-content: center; gap: 8px;
+    max-width: none; overflow-x: visible; overflow-y: visible;
   }
-  .cl-panel:not(.cl-edit) .cl-deck::-webkit-scrollbar { display: none; }
   .cl-panel:not(.cl-edit) .cl-slide {
-    flex: 0 0 100%; width: 100%; overflow: hidden; scroll-snap-align: center; scroll-snap-stop: always;
-    display: flex; justify-content: center; align-items: flex-start;
+    flex: 0 0 auto; width: auto; overflow: visible;
+    display: block;
   }
   .cl-panel:not(.cl-edit) .cl-item[data-hm] { display: none; }
 }

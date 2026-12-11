@@ -745,10 +745,24 @@
       b.appendChild(el('span', 'cl-btn-t', ctx.props.label));
       b.type = 'button';
       root.appendChild(b);
-      var name = ctx.bind.value, cur = false, pressed = false;
-      function send(v) { if (name) ctx.write(name, v); }
-      function ok() { return !ctx.props.confirm || window.confirm('Подтвердите: ' + (ctx.props.label || name)); }
+      var name = ctx.bind.value, cur = false, pressed = false, pending = null, timer = 0, lastQuality = 'good';
       var mode = ctx.props.mode;
+      function render(quality) {
+        root.classList.toggle('cl-pending', pending !== null);
+        setState(root, quality, pending === null && quality !== 'bad' && cur && mode !== 'set' && mode !== 'reset' ? 'ok' : 'off');
+      }
+      function send(v) {
+        if (!name) return;
+        pending = v;
+        clearTimeout(timer);
+        render(lastQuality);
+        ctx.write(name, v);
+        timer = setTimeout(function () {
+          pending = null;
+          render(lastQuality);
+        }, 1500);
+      }
+      function ok() { return !ctx.props.confirm || window.confirm('Подтвердите: ' + (ctx.props.label || name)); }
       if (mode === 'momentary') {
         b.addEventListener('pointerdown', function (e) {
           if (b.disabled) return;
@@ -762,17 +776,23 @@
       } else {
         b.addEventListener('click', function () {
           if (b.disabled || !ok()) return;
-          send(mode === 'set' ? true : mode === 'reset' ? false : !cur);
+          var base = pending !== null ? pending : cur;
+          send(mode === 'set' ? true : mode === 'reset' ? false : !base);
         });
       }
       return {
         el: root,
         update: function (v) {
-          var x = v.value;
+          var x = v.value, bad = x.quality === 'bad';
+          lastQuality = x.quality;
           cur = !!x.value;
-          var can = !!(x.tag && x.tag.writable) && x.quality !== 'bad';
+          var can = !!(x.tag && x.tag.writable) && !bad;
           b.disabled = !can;
-          setState(root, x.quality, x.quality !== 'bad' && cur && mode !== 'set' && mode !== 'reset' ? 'ok' : 'off');
+          if (bad || (pending !== null && cur === pending)) {
+            pending = null;
+            clearTimeout(timer);
+          }
+          render(x.quality);
         }
       };
     }

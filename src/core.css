@@ -196,6 +196,7 @@
 }
 .cl-btn-t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cl-button.s-ok { background: var(--cl-ok); color: #fff; }
+.cl-button.cl-pending { background: var(--cl-line); color: #fff; }
 .cl-btn:active:not(:disabled) { background: var(--cl-line); color: #fff; }
 .cl-btn:disabled { cursor: not-allowed; opacity: .6; }
 .cl-btn:focus-visible { outline: 2px solid var(--cl-accent); outline-offset: -5px; }

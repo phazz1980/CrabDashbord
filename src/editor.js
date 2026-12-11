@@ -242,6 +242,20 @@
     while (names.indexOf(base + n) >= 0) n++;
     return base + n;
   }
+  function findTag(name) {
+    for (var i = 0; i < model.tags.length; i++) if (model.tags[i].name === name) return model.tags[i];
+    return null;
+  }
+  function pruneUnusedTags() {
+    var used = {};
+    model.widgets.forEach(function (w) {
+      var b = w.bind || {};
+      Object.keys(b).forEach(function (k) { if (b[k]) used[b[k]] = 1; });
+    });
+    if (model.soundTag) used[model.soundTag] = 1;
+    if (model.notifyTag) used[model.notifyTag] = 1;
+    model.tags = model.tags.filter(function (t) { return !!used[t.name]; });
+  }
   function renameTag(from, to) {
     model.widgets.forEach(function (w) { Object.keys(w.bind).forEach(function (k) { if (w.bind[k] === from) w.bind[k] = to; }); });
   }
@@ -538,7 +552,7 @@
   function syncFooter() {
     var errs = CL.validate(model);
     $('footTitle').textContent = model.title;
-    $('footCounts').textContent = 'Виджетов: ' + model.widgets.length + ' · Тегов: ' + model.tags.length;
+    $('footCounts').textContent = 'Виджетов: ' + model.widgets.length;
     var fe = $('footErr');
     fe.textContent = errs.length ? 'Ошибок: ' + errs.length : 'Ошибок нет';
     fe.classList.toggle('has-err', errs.length > 0);
@@ -624,15 +638,26 @@
     if (pos) return { card: pos.card, x: pos.x, y: pos.y, addCard: false };
     return { card: cards.length, x: 0, y: 0, addCard: true };
   }
-  function autoBind(def) {
+  function createWidgetTags(def, widgetId, page, props) {
     var b = {};
+    var basePrefix = widgetId.replace(/_\d+$/, '') || 'tag';
     def.tags.forEach(function (s) {
       if (s.optional) return;
-      var used = Object.keys(b).map(function (k) { return b[k]; });
-      for (var i = 0; i < model.tags.length; i++) {
-        var t = model.tags[i];
-        if (s.types.indexOf(t.type) >= 0 && (!s.writable || t.writable) && used.indexOf(t.name) < 0) { b[s.key] = t.name; break; }
+      var base = s.key === 'value' ? basePrefix : basePrefix + '_' + s.key;
+      var name = uniqueTagName(base);
+      var t = {
+        name: name,
+        type: s.types[0] || 'number',
+        writable: !!s.writable,
+        outputOnly: false,
+        page: page
+      };
+      if (t.type === 'number') {
+        if (isNum(props && props.min)) t.min = props.min;
+        if (isNum(props && props.max)) t.max = props.max;
       }
+      model.tags.push(t);
+      b[s.key] = name;
     });
     return b;
   }
@@ -643,15 +668,16 @@
     if (curPage < 0) curPage = 0;
     var pl = resolvePlacement(d.size.w, d.size.h, curPage, gx, gy, gcard, d.defaultLayer | 0);
     var id = uid(type);
+    var props = CL.defaultProps(type);
     change(function () {
       if (pl.addCard) model.pageCards[curPage].push('Карточка ' + (model.pageCards[curPage].length + 1));
       model.widgets.push({
         id: id, type: type, page: curPage, card: pl.card, placed: true,
         x: pl.x, y: pl.y, w: Math.min(gridCols(), d.size.w), h: Math.min(gridRows(), d.size.h),
         layer: d.defaultLayer | 0, color: '', back: '',
-        bind: autoBind(d), props: CL.defaultProps(type)
+        bind: createWidgetTags(d, id, curPage, props), props: props
       });
-    });
+    }, null, { tags: true });
     if (pl.addCard) toast('Добавлена новая карточка');
     panel.setCard(pl.card, true);
     select(id);
@@ -722,8 +748,9 @@
       model.pageCards[curPage].splice(ci, 1);
       model.widgets = model.widgets.filter(function (w) { return !(w.page === curPage && (w.card | 0) === ci); });
       model.widgets.forEach(function (w) { if (w.page === curPage && (w.card | 0) > ci) w.card--; });
+      pruneUnusedTags();
       if (sel && !find(sel)) sel = null;
-    }, null, { unplaced: true, check: true });
+    }, null, { unplaced: true, tags: true, check: true });
   }
 
   // ---------- page tabs ----------
@@ -816,6 +843,7 @@
       model.pageCards.splice(idx, 1);
       model.widgets = model.widgets.filter(function (w) { return w.page !== idx; });
       model.widgets.forEach(function (w) { if (w.page > idx) w.page--; });
+      pruneUnusedTags();
       model.tags.forEach(function (t) {
         if (!isNum(t.page)) return;
         if (t.page === idx) delete t.page;
@@ -1002,57 +1030,80 @@
     if (!def) { body.appendChild(el('div', 'ed-chk', 'Неизвестный тип виджета')); return; }
 
     if (def.tags.length) {
-      body.appendChild(el('div', 'ed-sec', 'Привязка к тегу'));
+      body.appendChild(el('div', 'ed-sec', 'Сигнал / Пин блока'));
       def.tags.forEach(function (s) {
-        var wrap = el('div', 'ed-f');
-        wrap.appendChild(el('span', 'ed-fl', s.label));
-        var row = el('div', 'ed-bindrow');
-        var sl = el('select');
         var curBound = w.bind[s.key] || '';
-        var none = el('option', '', s.optional ? '— нет —' : '— не выбран —'); none.value = ''; sl.appendChild(none);
-        model.tags.forEach(function (t) {
-          var ok = s.types.indexOf(t.type) >= 0; // тег без записи допустим: ввод у виджета просто отключается
-          if (!ok && t.name !== curBound) return;
-          var o = el('option', '', t.name + (ok ? '' : ' (не подходит)')); o.value = t.name; sl.appendChild(o);
+        var tagObj = curBound ? findTag(curBound) : null;
+        var nameIn = el('input');
+        nameIn.type = 'text';
+        nameIn.value = curBound;
+        nameIn.placeholder = s.optional ? 'Не задан' : 'Имя пина';
+        nameIn.addEventListener('change', function () {
+          var nextName = nameIn.value.trim();
+          if (!nextName) {
+            if (!s.optional) {
+              nameIn.value = w.bind[s.key] || '';
+              toast('Имя пина не может быть пустым');
+              return;
+            }
+            change(function () { delete w.bind[s.key]; pruneUnusedTags(); }, null, { tags: true, check: true });
+            renderPropsDialog();
+            return;
+          }
+          var existing = findTag(nextName);
+          if (existing && nextName !== w.bind[s.key]) {
+            nameIn.value = w.bind[s.key] || '';
+            toast('Пин «' + nextName + '» уже занят');
+            return;
+          }
+          change(function () {
+            var prev = w.bind[s.key] || '';
+            var t = prev ? findTag(prev) : null;
+            if (t) {
+              t.name = nextName;
+              renameTag(prev, nextName);
+            } else {
+              model.tags.push({
+                name: nextName,
+                type: s.types[0] || 'number',
+                writable: !!s.writable,
+                outputOnly: false,
+                page: w.page
+              });
+              w.bind[s.key] = nextName;
+            }
+          }, null, { tags: true, check: true });
+          renderPropsDialog();
         });
-        sl.value = curBound;
-        var editT = el('button', 'ed-mini', '✎');
-        editT.type = 'button'; editT.title = 'Настроить выбранный тег';
-        function syncEditBtn() {
-          var curName = sl.value, foundIdx = -1;
-          for (var ti = 0; ti < model.tags.length; ti++) if (model.tags[ti].name === curName) { foundIdx = ti; break; }
-          editT.disabled = foundIdx < 0;
-          return foundIdx;
-        }
-        syncEditBtn();
-        sl.addEventListener('change', function () {
-          change(function () { if (sl.value) w.bind[s.key] = sl.value; else delete w.bind[s.key]; }, null, { tags: true, check: true });
-          syncEditBtn();
-        });
-        editT.addEventListener('click', function () {
-          var ti = syncEditBtn();
-          if (ti >= 0) openTagDialog({ editIndex: ti });
-        });
-        var addT = el('button', 'ed-mini', '+ Тег');
-        addT.type = 'button'; addT.title = 'Создать подходящий тег и сразу привязать';
-        addT.addEventListener('click', function () {
-          var base = (w.id.replace(/_\d+$/, '') || 'tag') + '_' + s.key;
-          openTagDialog({
-            widgetId: w.id,
-            slotKey: s.key,
-            slotLabel: s.label,
-            allowedTypes: s.types,
-            defaultName: uniqueTagName(base),
-            defaultType: s.types[0] || 'number',
-            defaultWritable: !!s.writable,
-            defaultPage: w.page,
-            defaultMin: isNum(w.props && w.props.min) ? w.props.min : undefined,
-            defaultMax: isNum(w.props && w.props.max) ? w.props.max : undefined
+        body.appendChild(field(s.label, nameIn));
+
+        if (tagObj && s.types.length > 1) {
+          var typeSel = el('select');
+          var typeLabels = { number: 'Число', bool: 'Логический (bool)', string: 'Строка' };
+          s.types.forEach(function (tp) {
+            var o = el('option', '', typeLabels[tp] || tp);
+            o.value = tp;
+            typeSel.appendChild(o);
           });
-        });
-        row.appendChild(sl); row.appendChild(editT); row.appendChild(addT);
-        wrap.appendChild(row);
-        body.appendChild(wrap);
+          typeSel.value = tagObj.type;
+          typeSel.addEventListener('change', function () {
+            change(function () { tagObj.type = typeSel.value; }, null, { tags: true, check: true });
+          });
+          body.appendChild(field('Тип сигнала', typeSel));
+        }
+
+        if (tagObj && s.writable) {
+          var outOnly = el('input');
+          outOnly.type = 'checkbox';
+          outOnly.checked = !!tagObj.outputOnly;
+          outOnly.addEventListener('change', function () {
+            change(function () {
+              tagObj.outputOnly = outOnly.checked;
+              if (outOnly.checked) tagObj.writable = true;
+            }, null, { tags: true, check: true });
+          });
+          body.appendChild(field('Только выход', outOnly, true));
+        }
       });
     }
 
@@ -1160,7 +1211,10 @@
   function deleteSel() {
     if (!sel) return;
     var id = sel;
-    change(function () { model.widgets = model.widgets.filter(function (w) { return w.id !== id; }); });
+    change(function () {
+      model.widgets = model.widgets.filter(function (w) { return w.id !== id; });
+      pruneUnusedTags();
+    }, null, { tags: true });
     select(null);
   }
 

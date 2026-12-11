@@ -1630,9 +1630,8 @@
 
   function setStatus(s) {
     $('connDot').className = 'ed-dot ' + s.state;
-    var srcLabel = (conn.type === 'none' && s.state === 'connected') ? 'Внешний источник' : LABEL[conn.type];
-    $('connTxt').textContent = srcLabel + ': ' + ({ connected: 'на связи', connecting: 'подключение…', disconnected: 'отключено', error: 'ошибка' }[s.state] || s.state);
-    $('bConn').title = s.message || '';
+    $('connTxt').textContent = conn.type === 'sim' && s.state === 'connected' ? 'Симуляция: вкл' : 'Включить симуляцию';
+    $('bConn').title = conn.type === 'sim' ? 'Нажмите, чтобы выключить симуляцию' : 'Нажмите, чтобы включить симуляцию';
   }
   function disconnect() {
     if (unbind) unbind(); unbind = null;
@@ -1679,10 +1678,10 @@
     $('cHint').textContent = HINTS[t];
   }
   $('bConn').addEventListener('click', function () {
-    $('cType').value = conn.type; $('cBase').value = conn.base; $('cInt').value = conn.interval;
-    $('cUrl').value = conn.url; $('cOrigin').value = conn.origin; $('cTok').value = conn.token;
-    syncDialog();
-    $('connDlg').showModal();
+    conn.type = conn.type === 'sim' ? 'none' : 'sim';
+    var keep = Object.assign({}, conn); delete keep.token;
+    localStorage.setItem(LS_CONN, JSON.stringify(keep));
+    connect();
   });
   $('cType').addEventListener('change', syncDialog);
   function readDialog() {

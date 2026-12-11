@@ -132,8 +132,8 @@
     sel.value = current || '';
   }
   function syncSystemTagSelects() {
-    fillSystemTagSelect($('pSoundTag'), 'bool', model.soundTag || '');
-    fillSystemTagSelect($('pNotifyTag'), 'string', model.notifyTag || '');
+    if ($('pSoundTag') && document.activeElement !== $('pSoundTag')) $('pSoundTag').value = model.soundTag || '';
+    if ($('pNotifyTag') && document.activeElement !== $('pNotifyTag')) $('pNotifyTag').value = model.notifyTag || '';
   }
   function syncPageFields() {
     if ($('pEnabled')) $('pEnabled').checked = model.enabled !== false;
@@ -210,8 +210,23 @@
     change(function () { model.cardBg = $('pCardInherit').checked ? 'inherit' : ''; }, 'cardBg', { pageFields: true });
   });
   $('pTiles').addEventListener('change', function () { change(function () { model.tiles = $('pTiles').checked; }, null, {}); });
-  if ($('pSoundTag')) $('pSoundTag').addEventListener('change', function () { change(function () { model.soundTag = $('pSoundTag').value; }, null, {}); });
-  if ($('pNotifyTag')) $('pNotifyTag').addEventListener('change', function () { change(function () { model.notifyTag = $('pNotifyTag').value; }, null, {}); });
+  function setSystemTag(propKey, tagType, rawName) {
+    var name = String(rawName || '').trim();
+    change(function () {
+      if (!name) {
+        model[propKey] = '';
+        pruneUnusedTags();
+        return;
+      }
+      if (!findTag(name)) {
+        model.tags.push({ name: name, type: tagType, writable: false });
+      }
+      model[propKey] = name;
+      pruneUnusedTags();
+    }, null, { tags: true, check: true });
+  }
+  if ($('pSoundTag')) $('pSoundTag').addEventListener('change', function () { setSystemTag('soundTag', 'bool', $('pSoundTag').value); });
+  if ($('pNotifyTag')) $('pNotifyTag').addEventListener('change', function () { setSystemTag('notifyTag', 'string', $('pNotifyTag').value); });
   $('pRows').addEventListener('change', function () {
     var v = parseInt($('pRows').value, 10);
     if (!isFinite(v)) { $('pRows').value = String(gridRows()); return; }

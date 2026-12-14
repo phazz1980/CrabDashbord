@@ -1066,6 +1066,8 @@
     var def = CL.widgets[w.type];
     $('propsTitle').textContent = def ? def.title : w.type;
     var singleIdTag = !!CL.singleIdTag;
+    $('propsDlg').classList.toggle('is-single-id', singleIdTag);
+    $('propsClose').hidden = singleIdTag;
     var idIn = $('propsId');
     idIn.hidden = singleIdTag;
     idIn.value = w.id;

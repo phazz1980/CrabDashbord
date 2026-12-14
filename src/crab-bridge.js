@@ -42,6 +42,7 @@
     tank: true,
     text: true,
     text_input: true,
+    logger: true,
     label: true,
     clock: true,
     icon: true,
@@ -166,6 +167,9 @@
     if (numOrNull(b.align) !== null && 'align' in props) props.align = mapAlignToCl(b.align);
     if (typeof b.seconds === 'boolean' && 'showSeconds' in props) props.showSeconds = b.seconds;
     if (typeof b.date === 'boolean' && 'showDate' in props) props.showDate = b.date;
+    if (numOrNull(b.max_lines) !== null && 'maxLines' in props) props.maxLines = b.max_lines | 0;
+    if (typeof b.show_time === 'boolean' && 'showTime' in props) props.showTime = b.show_time;
+    if (numOrNull(b.font_size) !== null && 'fontSize' in props) props.fontSize = b.font_size | 0;
     if (clType === 'shape' && numOrNull(b.shape) !== null) props.shape = mapShapeToCl(b.shape);
     if (clType === 'icon' && numOrNull(b.icon) !== null) props.icon = mapIconToCl(b.icon);
     return props;
@@ -212,7 +216,7 @@
       if (Array.isArray(def.tags) && def.tags.length > 0) {
         var tagType = 'number';
         if (clType === 'lamp' || clType === 'button' || clType === 'switch' || clType === 'icon') tagType = 'bool';
-        else if (clType === 'text' || clType === 'text_input') tagType = 'string';
+        else if (clType === 'text' || clType === 'text_input' || clType === 'logger') tagType = 'string';
         var tagObj = {
           name: b.id,
           type: tagType,
@@ -336,6 +340,9 @@
     if ('align' in p && typeof p.align === 'string') out.align = mapAlignToCrab(p.align);
     if ('showSeconds' in p && typeof p.showSeconds === 'boolean') out.seconds = p.showSeconds;
     if ('showDate' in p && typeof p.showDate === 'boolean') out.date = p.showDate;
+    if ('maxLines' in p && numOrNull(p.maxLines) !== null) out.max_lines = p.maxLines | 0;
+    if ('showTime' in p && typeof p.showTime === 'boolean') out.show_time = p.showTime;
+    if ('fontSize' in p && numOrNull(p.fontSize) !== null) out.font_size = p.fontSize | 0;
     if (clType === 'shape' && typeof p.shape === 'string') out.shape = mapShapeToCrab(p.shape, prev.shape);
     if (clType === 'icon' && typeof p.icon === 'string') out.icon = mapIconToCrab(p.icon, prev.icon);
     return out;

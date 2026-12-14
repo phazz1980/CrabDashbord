@@ -1748,7 +1748,7 @@
       if (p && 'value' in p) batch[k] = p.value;
     });
     model.widgets.forEach(function (w) {
-      var port = w.type === 'switch' || w.type === 'slider' || w.type === 'setpoint' || w.type === 'text_input' || w.type === 'select' ? w.id + '.out' : w.id + '.in';
+      var port = w.type === 'button' || w.type === 'switch' || w.type === 'slider' || w.type === 'setpoint' || w.type === 'text_input' || w.type === 'select' ? w.id + '.out' : w.id + '.in';
       if (w.bind.value && simPorts[port] && 'value' in simPorts[port]) batch[w.bind.value] = simPorts[port].value;
     });
     panel.update(batch);

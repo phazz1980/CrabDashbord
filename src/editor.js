@@ -1650,9 +1650,18 @@
     var resetHistory = isView || !!opts.resetHistory;
     if (resetHistory) {
       undoStack = []; redoStack = []; lastKey = '';
-      model = m; curPage = 0; sel = null;
+      var preserveUi = !!opts.preserveUi;
+      model = m;
+      curPage = preserveUi ? Math.max(0, Math.min(curPage, m.pages.length - 1)) : 0;
+      sel = (preserveUi && sel && find(sel)) ? sel : null;
       refresh({ tags: true, pageFields: true, tabs: true, unplaced: true, check: true, silent: silent });
-      if ($('propsDlg').open) $('propsDlg').close();
+      if ($('propsDlg').open) {
+        if (preserveUi && propsId && find(propsId)) {
+          if (!$('propsDlg').contains(document.activeElement)) renderPropsDialog();
+        } else {
+          $('propsDlg').close();
+        }
+      }
     } else {
       change(function () { model = m; curPage = 0; }, null, silent ? { tags: true, pageFields: true, tabs: true, unplaced: true, check: true, silent: true } : undefined);
       select(null);

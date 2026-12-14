@@ -506,7 +506,7 @@
         lastSavedDashboardJson = schema.dashboard ? JSON.stringify(panel) : '';
         suppressed = true;
         try {
-          dash.loadPanel(panel, { resetHistory: true, silent: true });
+          dash.loadPanel(panel, { resetHistory: true, silent: true, preserveUi: initialized });
           initialized = true;
           if (firstLoad && showId) {
             firstLoad = false;

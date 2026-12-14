@@ -5,6 +5,7 @@
   'use strict';
   var CL = (g.CL = g.CL || {});
   CL.FORMAT_VERSION = 1;
+  CL.API_VERSION = 2;
   CL.COLS = 16;
   CL.ROWS = 30;
   CL.CELL = 20;
@@ -84,20 +85,122 @@
     var k = t.replace(/^web_/, '');
     return CL.TYPE_ALIASES[k] || k;
   };
+  CL.PAGE_PROPS = [
+    { key: 'title', label: 'Заголовок', type: 'text', default: 'Панель управления', placeholder: 'Панель управления' },
+    { key: 'password', label: 'Пароль', type: 'password', default: '', placeholder: 'Без пароля' },
+    { key: 'system', label: 'Страница «Система»', type: 'bool', default: true },
+    { key: 'bg', label: 'Фон', type: 'color', default: '', placeholder: 'авто' },
+    { key: 'cardBg', label: 'Цвет карточек', type: 'color', default: '', placeholder: 'авто' },
+    { key: 'cardInherit', label: 'Карточки как фон панели', type: 'bool', default: false },
+    { key: 'tiles', label: 'Плитки под виджетами', type: 'bool', default: true },
+    {
+      key: 'rows', label: 'Высота (рядов)', type: 'number', default: 30, min: 16, max: 48, step: 1,
+      hint: 'Высота сетки карточки в клетках (по умолчанию 30)'
+    },
+    {
+      key: 'theme', label: 'Тема', type: 'select', default: 'light',
+      options: [{ value: 'light', label: 'Светлая' }, { value: 'dark', label: 'Тёмная' }]
+    },
+    {
+      key: 'soundTag', label: 'Тег вызова звука', type: 'text', default: '', placeholder: 'sound',
+      hint: 'Булев тег: при переходе в true проигрывается звуковой сигнал'
+    },
+    {
+      key: 'notifyTag', label: 'Тег уведомления', type: 'text', default: '', placeholder: 'push',
+      hint: 'Строковый тег: при новом непустом значении показывается уведомление'
+    }
+  ];
+
+  CL.VIEW_MODES = [
+    {
+      id: 'desktop', label: 'Ширина компьютера', width: 1370,
+      iconSvg: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>'
+    },
+    {
+      id: 'tablet', label: 'Ширина планшета, 768 px', width: 720,
+      iconSvg: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M11 18h2"/></svg>'
+    },
+    {
+      id: 'tablet-land', label: 'Планшет горизонтально', width: 1048,
+      iconSvg: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M18 11v2"/></svg>'
+    },
+    {
+      id: 'phone', label: 'Ширина телефона, 360 px', width: 360,
+      iconSvg: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>'
+    },
+    {
+      id: 'phone-land', label: 'Телефон горизонтально, 740×360 px', width: 740,
+      iconSvg: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M18 11v2"/></svg>'
+    }
+  ];
+
   CL.widgets = {};
   CL.registerWidget = function (def) { CL.widgets[def.type] = def; };
-  CL.getManifests = function () {
-    return Object.keys(CL.widgets).map(function (t) {
-      var d = CL.widgets[t];
-      var iconKey = d.icon || d.type;
-      return {
-        type: d.type, title: d.title, description: d.description || '',
-        icon: iconKey, iconSvg: CL.ICONS[iconKey] || '',
-        defaultLayer: d.defaultLayer | 0,
-        size: d.size, minSize: d.minSize || { w: 1, h: 1 }, phoneFull: !!d.phoneFull,
-        tags: d.tags, props: d.props
-      };
+  CL.getManifests = function (opts) {
+    var allowed = null;
+    if (opts && Array.isArray(opts.allowedWidgets)) {
+      allowed = {};
+      opts.allowedWidgets.forEach(function (t) {
+        var rt = CL.resolveType(t);
+        if (rt) allowed[rt] = true;
+      });
+    }
+    var aliasesByType = {};
+    Object.keys(CL.TYPE_ALIASES).forEach(function (k) {
+      var target = CL.TYPE_ALIASES[k];
+      if (k !== target) {
+        aliasesByType[target] = aliasesByType[target] || [];
+        aliasesByType[target].push(k);
+      }
     });
+    return Object.keys(CL.widgets)
+      .filter(function (t) { return !allowed || !!allowed[t]; })
+      .map(function (t) {
+        var d = CL.widgets[t];
+        var iconKey = d.icon || d.type;
+        return {
+          type: d.type, title: d.title, description: d.description || '',
+          aliases: aliasesByType[d.type] || [],
+          icon: iconKey, iconSvg: CL.ICONS[iconKey] || '',
+          defaultLayer: d.defaultLayer | 0,
+          size: d.size, minSize: d.minSize || { w: 1, h: 1 }, phoneFull: !!d.phoneFull,
+          tags: d.tags, props: d.props
+        };
+      });
+  };
+  CL.getPageSchema = function (opts) {
+    var hidden = null;
+    if (opts && Array.isArray(opts.hiddenPageProps)) {
+      hidden = {};
+      opts.hiddenPageProps.forEach(function (k) { hidden[String(k)] = true; });
+    }
+    var list = CL.PAGE_PROPS
+      .filter(function (p) { return !hidden || !hidden[p.key]; })
+      .map(clone);
+    if (opts && Array.isArray(opts.customPageProps)) {
+      opts.customPageProps.forEach(function (p) {
+        if (p && typeof p.key === 'string' && p.key) list.push(clone(p));
+      });
+    }
+    return list;
+  };
+  CL.getViewModes = function () {
+    return clone(CL.VIEW_MODES);
+  };
+  CL.getSchema = function (opts) {
+    var g0 = opts && opts.grid;
+    return {
+      apiVersion: CL.API_VERSION,
+      formatVersion: CL.FORMAT_VERSION,
+      grid: {
+        cols: (g0 && g0.cols) || CL.COLS,
+        rows: (g0 && g0.rows) || CL.ROWS,
+        cell: (g0 && g0.cell) || CL.CELL
+      },
+      widgets: CL.getManifests(opts),
+      pageProps: CL.getPageSchema(opts),
+      viewModes: CL.getViewModes()
+    };
   };
   CL.defaultProps = function (type) {
     var o = {}, d = CL.widgets[type];

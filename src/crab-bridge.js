@@ -1,0 +1,527 @@
+/* CrabLogic <-> CrabDashbord bridge:
+ * Synchronizes CrabLogic's project schema (web_ui + web_* blocks in web.toml)
+ * with window.CrabDash via POST /api/get_schema and POST /api/batch. */
+(function () {
+  'use strict';
+
+  var CL = window.CL;
+  var dash = window.CrabDash;
+  if (!CL || !dash) return;
+
+  var qp = new URLSearchParams(location.search);
+  var isEmbed = qp.get('embed') === '1';
+  var isView = qp.get('view') === '1';
+  var showId = qp.get('show') || '';
+
+  var COLS = 24;
+  var ROWS = 30;
+  var CELL = 24;
+
+  var TYPE_TO_CL = {
+    web_led: 'lamp',
+    web_value: 'number',
+    web_input: 'setpoint',
+    web_chart: 'trend'
+  };
+  var CL_TO_TYPE = {
+    lamp: 'web_led',
+    number: 'web_value',
+    setpoint: 'web_input',
+    trend: 'web_chart'
+  };
+  var SUPPORTED_CL_TYPES = {
+    lamp: true,
+    button: true,
+    number: true,
+    setpoint: true,
+    trend: true,
+    switch: true,
+    slider: true,
+    gauge: true,
+    tank: true,
+    text: true,
+    text_input: true,
+    label: true,
+    clock: true,
+    icon: true,
+    shape: true,
+    image: true,
+    net: true
+  };
+  var WRITABLE_TYPES = {
+    button: true,
+    switch: true,
+    slider: true,
+    setpoint: true,
+    text_input: true
+  };
+  var ICON_LIST = ['power', 'fan', 'valve', 'drop', 'heater', 'alert', 'temp', 'lock', 'temp', 'pump'];
+  var ALIGN_LIST = ['left', 'center', 'right'];
+
+  var snapshot = null; // { uiBlock: {id, params} | null, widgets: { [id]: { type, params } } }
+  var syncing = false;
+  var dirty = false;
+  var suppressed = false;
+  var initialized = false;
+  var lastSchemaJson = '';
+  var lastSavedDashboardJson = '';
+  var firstLoad = true;
+  var extraPageProps = {
+    cardBg: '',
+    theme: 'light',
+    soundTag: '',
+    notifyTag: '',
+    rows: ROWS
+  };
+
+  function api(cmd, args) {
+    return fetch('/api/' + cmd, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(args || {})
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'Ошибка команды ' + cmd);
+        return j.result;
+      });
+  }
+
+  function toCrabType(clType) {
+    var t = CL.resolveType(clType);
+    if (!SUPPORTED_CL_TYPES[t]) return null;
+    return CL_TO_TYPE[t] || ('web_' + t);
+  }
+
+  function toClType(crabType) {
+    return TYPE_TO_CL[crabType] || CL.resolveType(crabType);
+  }
+
+  function parsePages(raw) {
+    if (typeof raw !== 'string' || !raw.trim()) return ['Главная'];
+    var arr = raw.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+    return arr.length ? arr : ['Главная'];
+  }
+
+  function mapShapeToCl(v) {
+    var n = v | 0;
+    if (n === 0 || n === 8) return 'line_h';
+    if (n === 1 || n === 9) return 'line_v';
+    if (n === 3) return 'circle';
+    return 'rect';
+  }
+
+  function mapShapeToCrab(s, prevShape) {
+    if (s === 'line_h') return (prevShape === 8) ? 8 : 0;
+    if (s === 'line_v') return (prevShape === 9) ? 9 : 1;
+    if (s === 'circle') return 3;
+    if (s === 'rect') return (prevShape === 2 || prevShape === 4 || prevShape === 5 || prevShape === 6 || prevShape === 7 || prevShape === 10) ? prevShape : 2;
+    return 2;
+  }
+
+  function mapIconToCl(v) {
+    return ICON_LIST[v | 0] || 'pump';
+  }
+
+  function mapIconToCrab(s, prevIcon) {
+    if (typeof prevIcon === 'number' && ICON_LIST[prevIcon] === s) return prevIcon;
+    var idx = ICON_LIST.indexOf(s);
+    return idx >= 0 ? idx : 0;
+  }
+
+  function mapAlignToCl(v) {
+    return ALIGN_LIST[v | 0] || 'left';
+  }
+
+  function mapAlignToCrab(s) {
+    var idx = ALIGN_LIST.indexOf(s);
+    return idx >= 0 ? idx : 0;
+  }
+
+  function numOrNull(v) {
+    return typeof v === 'number' && isFinite(v) ? v : null;
+  }
+
+  function extractWidgetProps(b, clType) {
+    var props = CL.defaultProps(clType);
+    if (clType === 'label') {
+      if (typeof b.caption === 'string') props.text = b.caption;
+    } else if (typeof b.caption === 'string') {
+      props.label = b.caption;
+    }
+    if (typeof b.unit === 'string' && 'units' in props) props.units = b.unit;
+    if (numOrNull(b.decimals) !== null && 'decimals' in props) props.decimals = b.decimals | 0;
+    if (numOrNull(b.min) !== null && 'min' in props) props.min = b.min;
+    if (numOrNull(b.max) !== null && 'max' in props) props.max = b.max;
+    if (numOrNull(b.step) !== null && 'step' in props) props.step = b.step;
+    if (typeof b.integer === 'boolean' && 'integer' in props) props.integer = b.integer;
+    if (typeof b.secret === 'boolean' && 'secret' in props) props.secret = b.secret;
+    if (typeof b.url === 'string' && 'url' in props) props.url = b.url;
+    if (numOrNull(b.thickness) !== null && 'thickness' in props) props.thickness = b.thickness | 0;
+    if (typeof b.fit === 'boolean' && 'fit' in props) props.fit = b.fit ? 'contain' : 'cover';
+    if (numOrNull(b.align) !== null && 'align' in props) props.align = mapAlignToCl(b.align);
+    if (typeof b.seconds === 'boolean' && 'showSeconds' in props) props.showSeconds = b.seconds;
+    if (typeof b.date === 'boolean' && 'showDate' in props) props.showDate = b.date;
+    if (clType === 'shape' && numOrNull(b.shape) !== null) props.shape = mapShapeToCl(b.shape);
+    if (clType === 'icon' && numOrNull(b.icon) !== null) props.icon = mapIconToCl(b.icon);
+    return props;
+  }
+
+  function blockParamsSnapshot(b) {
+    var out = {};
+    Object.keys(b).forEach(function (k) {
+      if (k !== 'id' && k !== 'type' && k !== 'tag') out[k] = b[k];
+    });
+    return out;
+  }
+
+  function schemaToPanel(schema) {
+    var blocks = (schema && schema.logic && Array.isArray(schema.logic.block)) ? schema.logic.block : [];
+    var ui = null;
+    var webBlocks = [];
+    blocks.forEach(function (b) {
+      if (!b || typeof b.type !== 'string') return;
+      if (b.type === 'web_ui') ui = b;
+      else if (b.type.indexOf('web_') === 0 && !b.tag) webBlocks.push(b);
+    });
+
+    var pages = ui ? parsePages(ui.pages) : ['Главная'];
+    var tags = [];
+    var widgets = [];
+    var snapWidgets = {};
+
+    webBlocks.forEach(function (b) {
+      var clType = toClType(b.type);
+      var def = CL.widgets[clType];
+      if (!def) return;
+
+      var placed = (b.row | 0) >= 1;
+      var x = Math.max(0, Math.min(COLS - 1, ((b.col | 0) || 1) - 1));
+      var y = placed ? Math.max(0, (b.row | 0) - 1) : 0;
+      var w = Math.max(1, Math.min(COLS, (b.w | 0) || def.size.w || 6));
+      var h = Math.max(1, (b.h | 0) || def.size.h || 4);
+      var page = Math.max(0, Math.min(pages.length - 1, ((b.page | 0) || 1) - 1));
+      var layer = numOrNull(b.layer) !== null ? (b.layer | 0) : (def.defaultLayer | 0);
+      var props = extractWidgetProps(b, clType);
+
+      var bind = {};
+      if (Array.isArray(def.tags) && def.tags.length > 0) {
+        var tagType = 'number';
+        if (clType === 'lamp' || clType === 'button' || clType === 'switch' || clType === 'icon') tagType = 'bool';
+        else if (clType === 'text' || clType === 'text_input') tagType = 'string';
+        var tagObj = {
+          name: b.id,
+          type: tagType,
+          writable: !!WRITABLE_TYPES[clType]
+        };
+        if (tagType === 'number') {
+          if (numOrNull(props.min) !== null) tagObj.min = props.min;
+          if (numOrNull(props.max) !== null) tagObj.max = props.max;
+        }
+        tags.push(tagObj);
+        bind.value = b.id;
+      }
+
+      widgets.push({
+        id: b.id,
+        type: clType,
+        page: page,
+        card: 0,
+        placed: placed,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        layer: layer,
+        color: typeof b.color === 'string' ? b.color : '',
+        back: typeof b.back === 'string' ? b.back : '',
+        bind: bind,
+        props: props
+      });
+
+      snapWidgets[b.id] = {
+        type: b.type,
+        params: blockParamsSnapshot(b)
+      };
+    });
+
+    snapshot = {
+      uiBlock: ui ? { id: ui.id, params: blockParamsSnapshot(ui) } : null,
+      widgets: snapWidgets
+    };
+
+    return {
+      version: CL.FORMAT_VERSION,
+      enabled: ui ? ui.enabled !== false : true,
+      title: (ui && typeof ui.title === 'string' && ui.title) ? ui.title : 'Панель управления',
+      pages: pages,
+      pageCards: pages.map(function () { return ['Карточка 1']; }),
+      password: (ui && typeof ui.password === 'string') ? ui.password : '',
+      system: ui ? ui.system !== false : true,
+      bg: (ui && typeof ui.bg === 'string') ? ui.bg : '',
+      cardBg: extraPageProps.cardBg,
+      theme: extraPageProps.theme,
+      soundTag: extraPageProps.soundTag,
+      notifyTag: extraPageProps.notifyTag,
+      tiles: ui ? ui.tiles === true : false,
+      grid: { cols: COLS, rows: extraPageProps.rows || ROWS, cell: CELL },
+      tags: tags,
+      widgets: widgets
+    };
+  }
+
+  function sanitizeId(raw, used) {
+    var base = String(raw || 'w').replace(/[^\p{L}\p{N}_-]/gu, '_');
+    if (!base) base = 'w';
+    var id = base;
+    var n = 1;
+    while (used[id]) {
+      id = base + '_' + n;
+      n++;
+    }
+    used[id] = true;
+    return id;
+  }
+
+  function widgetToCrabParams(w, prevParams) {
+    var clType = CL.resolveType(w.type);
+    var p = w.props || {};
+    var prev = prevParams || {};
+    var out = {
+      col: Math.max(1, Math.min(COLS, Math.round(w.x || 0) + 1)),
+      row: w.placed === false ? 0 : Math.max(1, Math.round(w.y || 0) + 1),
+      w: Math.max(1, Math.min(COLS, Math.round(w.w || 1))),
+      h: Math.max(1, Math.round(w.h || 1)),
+      page: Math.max(1, (w.page | 0) + 1),
+      layer: w.layer | 0,
+      color: typeof w.color === 'string' ? w.color : '',
+      back: typeof w.back === 'string' ? w.back : ''
+    };
+
+    if (clType === 'label') {
+      out.caption = typeof p.text === 'string' ? p.text : '';
+    } else if (typeof p.label === 'string') {
+      out.caption = p.label;
+    }
+    if ('units' in p && typeof p.units === 'string') out.unit = p.units;
+    if ('decimals' in p && numOrNull(p.decimals) !== null) out.decimals = p.decimals | 0;
+    if ('min' in p && numOrNull(p.min) !== null) out.min = p.min;
+    if ('max' in p && numOrNull(p.max) !== null) out.max = p.max;
+    if ('step' in p && numOrNull(p.step) !== null) out.step = p.step;
+    if ('integer' in p && typeof p.integer === 'boolean') out.integer = p.integer;
+    if ('secret' in p && typeof p.secret === 'boolean') out.secret = p.secret;
+    if ('url' in p && typeof p.url === 'string') out.url = p.url;
+    if ('thickness' in p && numOrNull(p.thickness) !== null) out.thickness = p.thickness | 0;
+    if ('fit' in p && typeof p.fit === 'string') out.fit = p.fit !== 'cover';
+    if ('align' in p && typeof p.align === 'string') out.align = mapAlignToCrab(p.align);
+    if ('showSeconds' in p && typeof p.showSeconds === 'boolean') out.seconds = p.showSeconds;
+    if ('showDate' in p && typeof p.showDate === 'boolean') out.date = p.showDate;
+    if (clType === 'shape' && typeof p.shape === 'string') out.shape = mapShapeToCrab(p.shape, prev.shape);
+    if (clType === 'icon' && typeof p.icon === 'string') out.icon = mapIconToCrab(p.icon, prev.icon);
+    return out;
+  }
+
+  function diffParams(nextParams, prevParams) {
+    var diff = {};
+    var hasDiff = false;
+    Object.keys(nextParams).forEach(function (k) {
+      if (!prevParams || nextParams[k] !== prevParams[k]) {
+        diff[k] = nextParams[k];
+        hasDiff = true;
+      }
+    });
+    return hasDiff ? diff : null;
+  }
+
+  function buildBatchCommands(panel) {
+    var cmds = [];
+    var prevSnap = snapshot || { uiBlock: null, widgets: {} };
+    var nextUiParams = {
+      enabled: panel.enabled !== false,
+      title: typeof panel.title === 'string' && panel.title ? panel.title : 'Панель управления',
+      pages: Array.isArray(panel.pages) && panel.pages.length ? panel.pages.join(';') : 'Главная',
+      password: typeof panel.password === 'string' ? panel.password : '',
+      system: panel.system !== false,
+      bg: typeof panel.bg === 'string' ? panel.bg : '',
+      tiles: panel.tiles === true
+    };
+
+    var uiId = prevSnap.uiBlock ? prevSnap.uiBlock.id : 'ui';
+    if (!prevSnap.uiBlock) {
+      if (panel.widgets && panel.widgets.length > 0) {
+        cmds.push({ name: 'add_block', args: { type: 'web_ui', id: uiId, params: nextUiParams } });
+      }
+    } else {
+      var uiDiff = diffParams(nextUiParams, prevSnap.uiBlock.params);
+      if (uiDiff) cmds.push({ name: 'set_params', args: { id: uiId, params: uiDiff } });
+    }
+
+    var usedIds = {};
+    usedIds[uiId] = true;
+    Object.keys(prevSnap.widgets).forEach(function (id) { usedIds[id] = true; });
+
+    var nextWidgets = {};
+    (panel.widgets || []).forEach(function (w) {
+      var crabType = toCrabType(w.type);
+      if (!crabType) return;
+      var prev = prevSnap.widgets[w.id];
+      var id = w.id;
+      if (!prev) {
+        if (!/^[\p{L}\p{N}_-]+$/u.test(id) || usedIds[id]) {
+          id = sanitizeId(id, usedIds);
+        } else {
+          usedIds[id] = true;
+        }
+        var params = widgetToCrabParams(w, null);
+        cmds.push({ name: 'add_block', args: { type: crabType, id: id, params: params } });
+        nextWidgets[id] = { type: crabType, params: params };
+      } else {
+        var nextParams = widgetToCrabParams(w, prev.params);
+        var changed = diffParams(nextParams, prev.params);
+        if (changed) {
+          cmds.push({ name: 'set_params', args: { id: id, params: changed } });
+        }
+        var merged = Object.assign({}, prev.params, nextParams);
+        nextWidgets[id] = { type: prev.type, params: merged };
+      }
+    });
+
+    Object.keys(prevSnap.widgets).forEach(function (id) {
+      if (!nextWidgets[id]) {
+        cmds.push({ name: 'remove_block', args: { id: id } });
+      }
+    });
+
+    var dashJson = JSON.stringify(panel);
+    if (dashJson !== lastSavedDashboardJson) {
+      cmds.push({ name: 'set_dashboard', args: { dashboard: panel } });
+    }
+
+    return {
+      cmds: cmds,
+      dashJson: dashJson,
+      nextSnap: {
+        uiBlock: (prevSnap.uiBlock || (panel.widgets && panel.widgets.length > 0)) ? { id: uiId, params: nextUiParams } : null,
+        widgets: nextWidgets
+      }
+    };
+  }
+
+  function syncPanelToBackend(panel) {
+    if (isView || suppressed || !initialized) return;
+    if (syncing) {
+      dirty = panel;
+      return;
+    }
+    var plan = buildBatchCommands(panel);
+    if (!plan.cmds.length) return;
+    syncing = true;
+    api('batch', { commands: plan.cmds })
+      .then(function () {
+        snapshot = plan.nextSnap;
+        lastSavedDashboardJson = plan.dashJson;
+      })
+      .catch(function (err) {
+        console.error('crab-bridge batch error:', err);
+      })
+      .finally(function () {
+        syncing = false;
+        if (dirty) {
+          var next = dirty;
+          dirty = null;
+          syncPanelToBackend(next);
+        }
+      });
+  }
+
+  function reconcileDashboard(dashObj, fallbackPanel) {
+    var m = CL.migrate(dashObj);
+    var byId = {};
+    (fallbackPanel.widgets || []).forEach(function (w) { byId[w.id] = w; });
+    var keptIds = {};
+    m.widgets = (m.widgets || []).filter(function (w) {
+      if (!byId[w.id]) return false;
+      keptIds[w.id] = true;
+      return true;
+    });
+    (fallbackPanel.widgets || []).forEach(function (w) {
+      if (!keptIds[w.id]) m.widgets.push(w);
+    });
+    m.enabled = fallbackPanel.enabled;
+    if (Array.isArray(fallbackPanel.pages) && fallbackPanel.pages.length) {
+      m.pages = fallbackPanel.pages.slice();
+      m.pageCards = m.pages.map(function (_, pi) {
+        return Array.isArray(m.pageCards && m.pageCards[pi]) && m.pageCards[pi].length
+          ? m.pageCards[pi]
+          : ['Карточка 1'];
+      });
+    }
+    if (Array.isArray(fallbackPanel.tags) && fallbackPanel.tags.length) {
+      var existing = {};
+      (m.tags || []).forEach(function (t) { existing[t.name] = true; });
+      fallbackPanel.tags.forEach(function (t) {
+        if (!existing[t.name]) m.tags.push(t);
+      });
+    }
+    return CL.migrate(m);
+  }
+
+  function loadFromBackend() {
+    return api('get_schema', {})
+      .then(function (schema) {
+        var json = JSON.stringify(schema);
+        if (json === lastSchemaJson) return;
+        lastSchemaJson = json;
+        var fallbackPanel = schemaToPanel(schema);
+        var panel = (schema.dashboard && typeof schema.dashboard === 'object' && Array.isArray(schema.dashboard.widgets))
+          ? reconcileDashboard(schema.dashboard, fallbackPanel)
+          : fallbackPanel;
+        lastSavedDashboardJson = schema.dashboard ? JSON.stringify(panel) : '';
+        suppressed = true;
+        try {
+          dash.loadPanel(panel, { resetHistory: true, silent: true });
+          initialized = true;
+          if (firstLoad && showId) {
+            firstLoad = false;
+            var found = (panel.widgets || []).some(function (w) { return w.id === showId; });
+            if (found && !isView) dash.openProps(showId);
+          }
+          firstLoad = false;
+        } finally {
+          suppressed = false;
+        }
+      })
+      .catch(function (err) {
+        console.error('crab-bridge load error:', err);
+      });
+  }
+
+  dash.onChange(function (panel) {
+    if (panel && typeof panel === 'object') {
+      extraPageProps.cardBg = typeof panel.cardBg === 'string' ? panel.cardBg : '';
+      extraPageProps.theme = panel.theme === 'dark' ? 'dark' : 'light';
+      extraPageProps.soundTag = typeof panel.soundTag === 'string' ? panel.soundTag : '';
+      extraPageProps.notifyTag = typeof panel.notifyTag === 'string' ? panel.notifyTag : '';
+      extraPageProps.rows = (panel.grid && typeof panel.grid.rows === 'number') ? (panel.grid.rows | 0) : ROWS;
+    }
+    if (!suppressed) syncPanelToBackend(panel);
+  });
+
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== window.parent || !ev.data) return;
+    if (ev.data.type === 'crab-designer' && ev.data.reload) {
+      loadFromBackend();
+    }
+  });
+
+  if (!isEmbed && !isView) {
+    setInterval(function () {
+      if (!syncing && !dirty) loadFromBackend();
+    }, 5000);
+  }
+
+  loadFromBackend();
+})();

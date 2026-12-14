@@ -29,7 +29,7 @@
       container.appendChild(iframe);
     }
 
-    var state = { manifests: [], panel: null, view: null, ready: false };
+    var state = { manifests: [], pageProps: [], viewModes: [], schema: null, panel: null, view: null, ready: false };
     var queue = [];
 
     function post(msg) {
@@ -46,10 +46,47 @@
       if (d.cl === 'ready') {
         state.ready = true;
         state.manifests = Array.isArray(d.manifests) ? d.manifests : [];
+        state.pageProps = Array.isArray(d.pageProps) ? d.pageProps : [];
+        state.viewModes = Array.isArray(d.viewModes) ? d.viewModes : [];
+        state.schema = d.schema || {
+          apiVersion: d.apiVersion || 2,
+          formatVersion: d.formatVersion || 1,
+          widgets: state.manifests,
+          pageProps: state.pageProps,
+          viewModes: state.viewModes
+        };
         state.panel = d.panel || null;
         state.view = d.view || null;
+        if (opts.configure) iframe.contentWindow.postMessage(Object.assign({ cl: 'configure' }, opts.configure), origin);
+        if (opts.hostTheme) iframe.contentWindow.postMessage(Object.assign({ cl: 'hostTheme' }, opts.hostTheme), origin);
         while (queue.length) iframe.contentWindow.postMessage(queue.shift(), origin);
-        if (opts.onReady) opts.onReady({ manifests: state.manifests, panel: state.panel, view: state.view, apiVersion: d.apiVersion });
+        if (opts.onReady) {
+          opts.onReady({
+            manifests: state.manifests,
+            pageProps: state.pageProps,
+            viewModes: state.viewModes,
+            schema: state.schema,
+            panel: state.panel,
+            view: state.view,
+            apiVersion: d.apiVersion
+          });
+        }
+      } else if (d.cl === 'schema') {
+        state.manifests = Array.isArray(d.manifests) ? d.manifests : state.manifests;
+        state.pageProps = Array.isArray(d.pageProps) ? d.pageProps : state.pageProps;
+        state.viewModes = Array.isArray(d.viewModes) ? d.viewModes : state.viewModes;
+        state.schema = d.schema || state.schema;
+        if (opts.onSchema) {
+          opts.onSchema({
+            manifests: state.manifests,
+            pageProps: state.pageProps,
+            viewModes: state.viewModes,
+            schema: state.schema
+          });
+        }
+      } else if (d.cl === 'view') {
+        state.view = d.view || state.view;
+        if (opts.onView) opts.onView(state.view);
       } else if (d.cl === 'panel') {
         state.panel = d.panel;
         if (opts.onChange) opts.onChange(d.panel);
@@ -64,6 +101,9 @@
     return {
       iframe: iframe,
       getState: function () { return state; },
+      getSchema: function () { return state.schema; },
+      configure: function (cfg) { post(Object.assign({ cl: 'configure' }, cfg)); },
+      setHostTheme: function (theme) { post(Object.assign({ cl: 'hostTheme' }, theme)); },
       setView: function (v) { post(Object.assign({ cl: 'view' }, v)); },
       setPageProps: function (patch) { post({ cl: 'setPageProps', patch: patch }); },
       addWidget: function (type, x, y) { post({ cl: 'add', type: type, x: x, y: y }); },
@@ -92,7 +132,7 @@
     };
   }
 
-  var api = { version: 1, mount: mount };
+  var api = { version: 2, mount: mount };
   g.CrabDashHost = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -21,26 +21,114 @@
 <script src="src/adapters.js"></script>
 <script>
 /* Viewer: opens a panel JSON and connects it to a data source. Query parameters:
+ *   source=crab   load active project via POST /api/get_schema (CrabLogic preview)
  *   panel=<url>   panel JSON (default /api/panel)
  *   adapter=http|ws|post|sim   (default http)    url=<ws url>   base=<http base>   interval=<ms>
  *   token=<write password>   dark=1   stale=<ms> (mark values older than this as stale) */
 (function () {
   var q = new URLSearchParams(location.search), bar = document.getElementById('bar');
+  var source = q.get('source');
   var type = q.get('adapter') || 'http';
   function say(t, c) { bar.textContent = t; bar.className = c || ''; }
-  fetch(q.get('panel') || '/api/panel', { cache: 'no-store' })
-    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  if (source === 'crab' && type === 'sim') bar.hidden = true;
+
+  function schemaToPanel(schema) {
+    var blocks = (schema && schema.logic && Array.isArray(schema.logic.block)) ? schema.logic.block : [];
+    var ui = null, webBlocks = [];
+    blocks.forEach(function (b) {
+      if (!b || typeof b.type !== 'string') return;
+      if (b.type === 'web_ui') ui = b;
+      else if (b.type.indexOf('web_') === 0 && !b.tag) webBlocks.push(b);
+    });
+    var pages = (ui && typeof ui.pages === 'string' && ui.pages.trim())
+      ? ui.pages.split(';').map(function (s) { return s.trim(); }).filter(Boolean)
+      : ['Главная'];
+    if (!pages.length) pages = ['Главная'];
+    var WRITABLE = { button: true, switch: true, slider: true, setpoint: true, text_input: true };
+    var BOOL_T = { lamp: true, button: true, switch: true, icon: true };
+    var STR_T = { text: true, text_input: true };
+    var tags = [], widgets = [];
+    webBlocks.forEach(function (b) {
+      var clType = CL.resolveType(b.type);
+      var def = CL.widgets[clType];
+      if (!def) return;
+      var props = CL.defaultProps(clType);
+      if (clType === 'label' && typeof b.caption === 'string') props.text = b.caption;
+      else if (typeof b.caption === 'string' && 'label' in props) props.label = b.caption;
+      if (typeof b.unit === 'string' && 'units' in props) props.units = b.unit;
+      if (typeof b.decimals === 'number' && 'decimals' in props) props.decimals = b.decimals | 0;
+      if (typeof b.min === 'number' && 'min' in props) props.min = b.min;
+      if (typeof b.max === 'number' && 'max' in props) props.max = b.max;
+      if (typeof b.step === 'number' && 'step' in props) props.step = b.step;
+      var bind = {};
+      if (Array.isArray(def.tags) && def.tags.length > 0) {
+        var tt = BOOL_T[clType] ? 'bool' : (STR_T[clType] ? 'string' : 'number');
+        tags.push({ name: b.id, type: tt, writable: !!WRITABLE[clType] });
+        bind.value = b.id;
+      }
+      var placed = (b.row | 0) >= 1;
+      widgets.push({
+        id: b.id, type: clType,
+        page: Math.max(0, Math.min(pages.length - 1, ((b.page | 0) || 1) - 1)),
+        card: 0, placed: placed,
+        x: Math.max(0, ((b.col | 0) || 1) - 1),
+        y: placed ? Math.max(0, (b.row | 0) - 1) : 0,
+        w: Math.max(1, (b.w | 0) || def.size.w || 6),
+        h: Math.max(1, (b.h | 0) || def.size.h || 4),
+        layer: typeof b.layer === 'number' ? (b.layer | 0) : (def.defaultLayer | 0),
+        color: typeof b.color === 'string' ? b.color : '',
+        back: typeof b.back === 'string' ? b.back : '',
+        bind: bind, props: props
+      });
+    });
+    return {
+      version: CL.FORMAT_VERSION,
+      title: (ui && typeof ui.title === 'string' && ui.title) ? ui.title : 'Панель управления',
+      pages: pages,
+      bg: (ui && typeof ui.bg === 'string') ? ui.bg : '',
+      tiles: ui ? ui.tiles === true : false,
+      system: ui ? ui.system !== false : true,
+      grid: { cols: 24, rows: 30, cell: 24 },
+      tags: tags,
+      widgets: widgets
+    };
+  }
+
+  var loadPromise = source === 'crab'
+    ? fetch('/api/get_schema', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        cache: 'no-store'
+      })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (res) {
+          if (!res || !res.ok) throw new Error((res && res.error) || 'Не удалось получить схему');
+          var s = res.result || {};
+          if (s.dashboard && typeof s.dashboard === 'object' && Array.isArray(s.dashboard.widgets)) {
+            return s.dashboard;
+          }
+          return schemaToPanel(s);
+        })
+    : fetch(q.get('panel') || '/api/panel', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+
+  loadPromise
     .then(start)
     .catch(function (e) {
       document.getElementById('panel').innerHTML = '<div id="msg">Не удалось загрузить панель: ' + e.message +
-        '.<br>Сохраните панель на мост в редакторе («Связь» → «Отправить панель на мост») или укажите ?panel=…</div>';
+        (source === 'crab' ? '</div>' : '.<br>Сохраните панель на мост в редакторе («Связь» → «Отправить панель на мост») или укажите ?panel=…</div>');
       say('нет панели', 'err');
+      bar.hidden = false;
     });
+
   function start(json) {
     var model = CL.migrate(json);
-    if (q.get('dark') === '1') { model.theme = 'dark'; document.body.classList.add('dark'); }
+    if (q.get('dark') === '1' || model.theme === 'dark') { model.theme = 'dark'; document.body.classList.add('dark'); }
+    if (model.bg) document.body.style.background = model.bg;
+    if (model.title) document.title = model.title;
     var panel = new CL.Panel(document.getElementById('panel'), model, { showHeader: true, staleMs: +q.get('stale') || 0 });
-    var A = CL.adapters[type];
+    var A = CL.adapters[type] || CL.adapters.sim;
     var adapter = new A({
       getTags: function () { return model.tags; },
       base: q.get('base') || '', url: q.get('url'), interval: +q.get('interval') || 1000,

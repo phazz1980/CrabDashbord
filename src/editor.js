@@ -27,7 +27,41 @@
   var sel = null, edit = !isView, widthMode = 'desktop', curPage = 0, propsId = null;
   var undoStack = [], redoStack = [], lastKey = '', lastT = 0;
   var changeListeners = [], simPorts = null;
+  var hostCfg = { allowedWidgets: null, hiddenPageProps: null, customPageProps: null };
   var panel = new CL.Panel($('stage'), model, { edit: edit, showHeader: true, page: 0 });
+
+  function currentSchema() {
+    return CL.getSchema(Object.assign({}, hostCfg, { grid: model.grid }));
+  }
+  function postSchema() {
+    var s = currentSchema();
+    postToParent({
+      cl: 'schema',
+      apiVersion: CL.API_VERSION,
+      formatVersion: CL.FORMAT_VERSION,
+      schema: s,
+      manifests: s.widgets,
+      pageProps: s.pageProps,
+      viewModes: s.viewModes
+    });
+    postToParent({
+      type: 'crab-palette', title: 'Виджеты',
+      items: sortedManifests().map(function (m) {
+        return { key: m.type, name: m.title, icon: m.icon, description: m.description };
+      })
+    });
+  }
+  function postViewState() {
+    postToParent({ cl: 'view', view: { edit: edit, width: widthMode, page: curPage, theme: model.theme } });
+  }
+  function configureHost(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    if ('allowedWidgets' in cfg) hostCfg.allowedWidgets = Array.isArray(cfg.allowedWidgets) ? cfg.allowedWidgets.slice() : null;
+    if ('hiddenPageProps' in cfg) hostCfg.hiddenPageProps = Array.isArray(cfg.hiddenPageProps) ? cfg.hiddenPageProps.slice() : null;
+    if ('customPageProps' in cfg) hostCfg.customPageProps = Array.isArray(cfg.customPageProps) ? cfg.customPageProps.slice() : null;
+    renderPalette();
+    postSchema();
+  }
 
   function loadSaved() {
     try { var s = localStorage.getItem(LS_PANEL); return s ? CL.migrate(JSON.parse(s)) : null; } catch (e) { return null; }
@@ -486,7 +520,7 @@
 
   // ---------- right panel: palette + unplaced + validation ----------
   function sortedManifests() {
-    return CL.getManifests().slice().sort(function (a, b) { return a.title.localeCompare(b.title, 'ru'); });
+    return CL.getManifests(hostCfg).slice().sort(function (a, b) { return a.title.localeCompare(b.title, 'ru'); });
   }
   function renderPalette() {
     var box = $('palette'), list = sortedManifests();
@@ -1532,6 +1566,7 @@
     renderTabs();
     if (simPorts) pushSim();
     fit();
+    postViewState();
   }
   if ($('chkEdit')) $('chkEdit').addEventListener('change', function () { setView({ edit: $('chkEdit').checked }); });
 
@@ -1580,7 +1615,10 @@
 
   $('bUndo').addEventListener('click', undo);
   $('bRedo').addEventListener('click', redo);
-  $('bTheme').addEventListener('click', function () { change(function () { model.theme = model.theme === 'dark' ? 'light' : 'dark'; }, null, {}); });
+  $('bTheme').addEventListener('click', function () {
+    change(function () { model.theme = model.theme === 'dark' ? 'light' : 'dark'; }, null, {});
+    postViewState();
+  });
   $('bPreview').addEventListener('click', function () { window.open('view.html', '_blank'); });
   $('bNew').addEventListener('click', function () {
     if (!confirm('Создать пустую панель? Несохранённое можно вернуть кнопкой «Отменить».')) return;
@@ -1631,7 +1669,7 @@
     if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast('JSON скопирован'); }, function () { toast('Не удалось скопировать'); });
   });
   $('bExportMan').addEventListener('click', function () {
-    downloadJson('widgets.manifest.json', { formatVersion: CL.FORMAT_VERSION, columns: CL.COLS, rows: CL.ROWS, cell: CL.CELL, widgets: CL.getManifests() });
+    downloadJson('dashboard.manifest.json', currentSchema());
   });
 
   // ---------- connection + crab-sim ----------
@@ -1738,6 +1776,20 @@
       postToParent({ type: 'crab-sim-set', port: port, value: r.value });
     }
   });
+  function applySystemTagOnModel(propKey, tagType, rawName) {
+    var name = String(rawName || '').trim();
+    if (!name) {
+      model[propKey] = '';
+      pruneUnusedTags();
+      return;
+    }
+    if (!findTag(name)) {
+      model.tags.push({ name: name, type: tagType, writable: false });
+    }
+    model[propKey] = name;
+    pruneUnusedTags();
+  }
+
   function setPageProps(patch) {
     if (!patch || typeof patch !== 'object') return;
     change(function () {
@@ -1752,12 +1804,24 @@
       if (typeof patch.system === 'boolean') model.system = patch.system;
       if (typeof patch.bg === 'string') model.bg = patch.bg;
       if (typeof patch.cardBg === 'string') model.cardBg = patch.cardBg;
+      if (typeof patch.cardInherit === 'boolean') {
+        model.cardBg = patch.cardInherit ? 'inherit' : (model.cardBg === 'inherit' ? '' : model.cardBg);
+      }
       if (typeof patch.tiles === 'boolean') model.tiles = patch.tiles;
       if (patch.theme === 'dark' || patch.theme === 'light') model.theme = patch.theme;
+      if (typeof patch.soundTag === 'string') applySystemTagOnModel('soundTag', 'bool', patch.soundTag);
+      if (typeof patch.notifyTag === 'string') applySystemTagOnModel('notifyTag', 'string', patch.notifyTag);
       var pr = isNum(patch.rows) ? patch.rows : (patch.grid && isNum(patch.grid.rows) ? patch.grid.rows : null);
       if (pr !== null) {
         model.grid = model.grid || { cols: CL.COLS, rows: CL.ROWS, cell: CL.CELL };
         model.grid.rows = Math.max(16, Math.min(48, pr | 0));
+      }
+      if (Array.isArray(hostCfg.customPageProps)) {
+        hostCfg.customPageProps.forEach(function (cp) {
+          if (cp && typeof cp.key === 'string' && cp.key in patch) {
+            model[cp.key] = patch[cp.key];
+          }
+        });
       }
       model.pageCards = model.pages.map(function (_, pi) {
         return Array.isArray(model.pageCards[pi]) && model.pageCards[pi].length ? model.pageCards[pi] : ['Карточка 1'];
@@ -1768,15 +1832,61 @@
         if ((w.card | 0) > mc) w.card = mc;
       });
       if (curPage >= model.pages.length) curPage = model.pages.length - 1;
-    }, 'props');
+    }, 'props', { tags: true, pageFields: true, tabs: true, check: true });
+    if (patch.theme === 'dark' || patch.theme === 'light') postViewState();
+  }
+
+  var HOST_THEME_MAP = {
+    bg: '--e-bg',
+    panel: '--e-panel',
+    card: '--e-card',
+    surface: '--e-surface',
+    line: '--e-line',
+    text: '--e-text',
+    muted: '--e-muted',
+    accent: '--e-accent',
+    onAccent: '--e-on-accent',
+    accentSoft: '--e-accent-soft',
+    hover: '--e-hover',
+    ok: '--e-ok',
+    bad: '--e-bad',
+    dangerBg: '--e-danger-bg',
+    dangerBorder: '--e-danger-border',
+    dangerText: '--e-danger-text',
+    toastBg: '--e-toast-bg',
+    toastText: '--e-toast-text',
+    radius: '--e-r'
+  };
+  function setHostTheme(theme) {
+    if (!theme || typeof theme !== 'object') return;
+    var root = document.documentElement;
+    if (theme.mode === 'dark' || theme.mode === 'light') {
+      root.dataset.hostTheme = theme.mode;
+      root.style.colorScheme = theme.mode;
+      document.body.classList.toggle('ed-dark', theme.mode === 'dark');
+    }
+    if (theme.vars && typeof theme.vars === 'object') {
+      Object.keys(theme.vars).forEach(function (k) {
+        var val = theme.vars[k];
+        if (typeof val !== 'string' || !val) return;
+        var cssVar = HOST_THEME_MAP[k] || (k.indexOf('--e-') === 0 ? k : null);
+        if (cssVar) root.style.setProperty(cssVar, val);
+      });
+    }
+    if (theme.syncPanel === true && (theme.mode === 'dark' || theme.mode === 'light')) {
+      setView({ theme: theme.mode });
+    }
   }
 
   window.addEventListener('message', function (e) {
     if (e.source !== window.parent || !e.data) return;
     var d = e.data;
-    // 1. Universal cl v1 protocol
+    // 1. Universal cl v1/v2 protocol
     if (d.cl === 'load') loadModel(d.panel, { resetHistory: !!d.resetHistory, silent: !!d.silent });
     else if (d.cl === 'get') postToParent({ cl: 'panel', panel: exportModel() });
+    else if (d.cl === 'configure') configureHost(d);
+    else if (d.cl === 'getSchema') postSchema();
+    else if (d.cl === 'hostTheme') setHostTheme(d);
     else if (d.cl === 'status') {
       disconnect();
       var st = { state: d.state || 'disconnected', message: d.message || '' };
@@ -1797,11 +1907,12 @@
     } else if (d.cl === 'setPageProps') setPageProps(d.patch);
     // 2. CrabLogic WebFrame / designerLink compatibility
     else if (d.type === 'crab-designer') {
-      if (typeof d.edit === 'boolean' || d.width !== undefined) setView({ edit: d.edit, width: d.width });
+      if (typeof d.edit === 'boolean' || d.width !== undefined || typeof d.theme === 'string') {
+        setView({ edit: d.edit, width: d.width, theme: d.theme });
+      }
       if (typeof d.add === 'string') addWidget(d.add);
       if (typeof d.place === 'string') placeWidget(d.place);
       if (d.drop && typeof d.drop.text === 'string') dropFromText(d.drop.text, d.drop.x, d.drop.y);
-      if (d.reload) save();
     } else if (d.type === 'crab-sim') {
       if (d.ports) { simPorts = d.ports; disconnect(); pushSim(); }
       else { simPorts = null; connect(); }
@@ -1809,14 +1920,19 @@
   });
 
   CL.exposeApi({
-    apiVersion: 1,
+    apiVersion: CL.API_VERSION,
     getPanel: exportModel,
     loadPanel: loadModel,
-    getManifests: CL.getManifests,
+    getManifests: function () { return CL.getManifests(hostCfg); },
+    getPageSchema: function () { return CL.getPageSchema(hostCfg); },
+    getViewModes: CL.getViewModes,
+    getSchema: currentSchema,
+    configure: configureHost,
     update: function (v) { panel.update(v); },
     onWrite: function (fn) { return panel.onWrite(fn); },
     onChange: function (fn) { changeListeners.push(fn); },
     setView: setView,
+    setHostTheme: setHostTheme,
     setPageProps: setPageProps,
     addWidget: addWidget,
     openProps: openProps
@@ -1836,10 +1952,17 @@
     if (!isView) openProps(sw.id);
   }
 
+  var initialSchema = currentSchema();
   postToParent({
-    cl: 'ready', apiVersion: 1, formatVersion: CL.FORMAT_VERSION,
-    manifests: CL.getManifests(), panel: exportModel(),
-    view: { edit: edit, width: widthMode, page: curPage }
+    cl: 'ready',
+    apiVersion: CL.API_VERSION,
+    formatVersion: CL.FORMAT_VERSION,
+    manifests: initialSchema.widgets,
+    pageProps: initialSchema.pageProps,
+    viewModes: initialSchema.viewModes,
+    schema: initialSchema,
+    panel: exportModel(),
+    view: { edit: edit, width: widthMode, page: curPage, theme: model.theme }
   });
   postToParent({
     type: 'crab-palette', title: 'Виджеты',

@@ -216,7 +216,8 @@
         var tagObj = {
           name: b.id,
           type: tagType,
-          writable: !!WRITABLE_TYPES[clType]
+          writable: !!WRITABLE_TYPES[clType],
+          outputOnly: WRITABLE_TYPES[clType] ? b.output_only === true : false
         };
         if (tagType === 'number') {
           if (numOrNull(props.min) !== null) tagObj.min = props.min;
@@ -288,7 +289,17 @@
     return id;
   }
 
-  function widgetToCrabParams(w, prevParams) {
+  function widgetTagObj(w, tagsByName) {
+    if (!tagsByName || !w.bind) return null;
+    var keys = Object.keys(w.bind);
+    for (var i = 0; i < keys.length; i++) {
+      var t = tagsByName[w.bind[keys[i]]];
+      if (t) return t;
+    }
+    return null;
+  }
+
+  function widgetToCrabParams(w, prevParams, tagsByName) {
     var clType = CL.resolveType(w.type);
     var p = w.props || {};
     var prev = prevParams || {};
@@ -302,6 +313,10 @@
       color: typeof w.color === 'string' ? w.color : '',
       back: typeof w.back === 'string' ? w.back : ''
     };
+    if (WRITABLE_TYPES[clType]) {
+      var tagObj = widgetTagObj(w, tagsByName);
+      if (tagObj) out.output_only = !!tagObj.outputOnly;
+    }
 
     if (clType === 'label') {
       out.caption = typeof p.text === 'string' ? p.text : '';
@@ -371,6 +386,11 @@
       if (exactMatch[id]) usedIds[id] = true;
     });
 
+    var tagsByName = {};
+    (panel.tags || []).forEach(function (t) {
+      if (t && t.name) tagsByName[t.name] = t;
+    });
+
     var renamedFrom = {};
     var nextWidgets = {};
     (panel.widgets || []).forEach(function (w) {
@@ -397,12 +417,12 @@
         } else {
           usedIds[id] = true;
         }
-        var params = widgetToCrabParams(w, null);
+        var params = widgetToCrabParams(w, null, tagsByName);
         cmds.push({ name: 'add_block', args: { type: crabType, id: id, params: params } });
         w._crabId = id;
         nextWidgets[id] = { type: crabType, params: params };
       } else {
-        var nextParams = widgetToCrabParams(w, prev.params);
+        var nextParams = widgetToCrabParams(w, prev.params, tagsByName);
         var changed = diffParams(nextParams, prev.params);
         if (changed) {
           cmds.push({ name: 'set_params', args: { id: id, params: changed } });
@@ -485,9 +505,13 @@
     }
     if (Array.isArray(fallbackPanel.tags) && fallbackPanel.tags.length) {
       var existing = {};
-      (m.tags || []).forEach(function (t) { existing[t.name] = true; });
+      (m.tags || []).forEach(function (t) { existing[t.name] = t; });
       fallbackPanel.tags.forEach(function (t) {
-        if (!existing[t.name]) m.tags.push(t);
+        if (!existing[t.name]) {
+          m.tags.push(t);
+        } else if (t.writable) {
+          existing[t.name].outputOnly = !!t.outputOnly;
+        }
       });
     }
     return CL.migrate(m);

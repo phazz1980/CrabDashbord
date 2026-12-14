@@ -1065,12 +1065,35 @@
     if (!w) return;
     var def = CL.widgets[w.type];
     $('propsTitle').textContent = def ? def.title : w.type;
+    var singleIdTag = !!CL.singleIdTag;
     var idIn = $('propsId');
     idIn.value = w.id;
+    idIn.title = singleIdTag ? 'Тег и идентификатор блока' : 'Идентификатор';
     idIn.onchange = function () {
       var v = idIn.value.trim();
       if (!v || (v !== w.id && find(v))) { idIn.value = w.id; toast('id пустой или уже занят'); return; }
-      change(function () { w.id = v; sel = v; propsId = v; }, null, { unplaced: true, check: true });
+      change(function () {
+        w.id = v; sel = v; propsId = v;
+        if (singleIdTag && def && def.tags.length) {
+          def.tags.forEach(function (s) {
+            var prev = w.bind[s.key] || '';
+            var t = prev ? findTag(prev) : null;
+            if (t) {
+              t.name = v;
+              renameTag(prev, v);
+            } else {
+              model.tags.push({
+                name: v,
+                type: s.types[0] || 'number',
+                writable: !!s.writable,
+                outputOnly: false,
+                page: w.page
+              });
+              w.bind[s.key] = v;
+            }
+          });
+        }
+      }, null, { unplaced: true, tags: singleIdTag, check: true });
       select(v);
     };
 
@@ -1079,52 +1102,54 @@
     if (!def) { body.appendChild(el('div', 'ed-chk', 'Неизвестный тип виджета')); return; }
 
     if (def.tags.length) {
-      body.appendChild(el('div', 'ed-sec', 'Сигнал / Пин блока'));
+      var sigRows = [];
       def.tags.forEach(function (s) {
         var curBound = w.bind[s.key] || '';
         var tagObj = curBound ? findTag(curBound) : null;
-        var nameIn = el('input');
-        nameIn.type = 'text';
-        nameIn.value = curBound;
-        nameIn.placeholder = s.optional ? 'Не задан' : 'Имя пина';
-        nameIn.addEventListener('change', function () {
-          var nextName = nameIn.value.trim();
-          if (!nextName) {
-            if (!s.optional) {
-              nameIn.value = w.bind[s.key] || '';
-              toast('Имя пина не может быть пустым');
+        if (!singleIdTag) {
+          var nameIn = el('input');
+          nameIn.type = 'text';
+          nameIn.value = curBound;
+          nameIn.placeholder = s.optional ? 'Не задан' : 'Имя пина';
+          nameIn.addEventListener('change', function () {
+            var nextName = nameIn.value.trim();
+            if (!nextName) {
+              if (!s.optional) {
+                nameIn.value = w.bind[s.key] || '';
+                toast('Имя пина не может быть пустым');
+                return;
+              }
+              change(function () { delete w.bind[s.key]; pruneUnusedTags(); }, null, { tags: true, check: true });
+              renderPropsDialog();
               return;
             }
-            change(function () { delete w.bind[s.key]; pruneUnusedTags(); }, null, { tags: true, check: true });
-            renderPropsDialog();
-            return;
-          }
-          var existing = findTag(nextName);
-          if (existing && nextName !== w.bind[s.key]) {
-            nameIn.value = w.bind[s.key] || '';
-            toast('Пин «' + nextName + '» уже занят');
-            return;
-          }
-          change(function () {
-            var prev = w.bind[s.key] || '';
-            var t = prev ? findTag(prev) : null;
-            if (t) {
-              t.name = nextName;
-              renameTag(prev, nextName);
-            } else {
-              model.tags.push({
-                name: nextName,
-                type: s.types[0] || 'number',
-                writable: !!s.writable,
-                outputOnly: false,
-                page: w.page
-              });
-              w.bind[s.key] = nextName;
+            var existing = findTag(nextName);
+            if (existing && nextName !== w.bind[s.key]) {
+              nameIn.value = w.bind[s.key] || '';
+              toast('Пин «' + nextName + '» уже занят');
+              return;
             }
-          }, null, { tags: true, check: true });
-          renderPropsDialog();
-        });
-        body.appendChild(field(s.label, nameIn));
+            change(function () {
+              var prev = w.bind[s.key] || '';
+              var t = prev ? findTag(prev) : null;
+              if (t) {
+                t.name = nextName;
+                renameTag(prev, nextName);
+              } else {
+                model.tags.push({
+                  name: nextName,
+                  type: s.types[0] || 'number',
+                  writable: !!s.writable,
+                  outputOnly: false,
+                  page: w.page
+                });
+                w.bind[s.key] = nextName;
+              }
+            }, null, { tags: true, check: true });
+            renderPropsDialog();
+          });
+          sigRows.push(field(s.label, nameIn));
+        }
 
         if (tagObj && s.types.length > 1) {
           var typeSel = el('select');
@@ -1138,7 +1163,7 @@
           typeSel.addEventListener('change', function () {
             change(function () { tagObj.type = typeSel.value; }, null, { tags: true, check: true });
           });
-          body.appendChild(field('Тип сигнала', typeSel));
+          sigRows.push(field('Тип сигнала', typeSel));
         }
 
         if (tagObj && s.writable) {
@@ -1151,9 +1176,13 @@
               if (outOnly.checked) tagObj.writable = true;
             }, null, { tags: true, check: true });
           });
-          body.appendChild(field('Только выход', outOnly, true));
+          sigRows.push(field('Только выход', outOnly, true));
         }
       });
+      if (sigRows.length) {
+        body.appendChild(el('div', 'ed-sec', 'Сигнал / Пин блока'));
+        sigRows.forEach(function (row) { body.appendChild(row); });
+      }
     }
 
     if (def.props.length) {

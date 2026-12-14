@@ -7,6 +7,7 @@
   var CL = window.CL;
   var dash = window.CrabDash;
   if (!CL || !dash) return;
+  CL.singleIdTag = true;
 
   var qp = new URLSearchParams(location.search);
   var isEmbed = qp.get('embed') === '1';

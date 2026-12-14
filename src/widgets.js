@@ -308,6 +308,84 @@
     }
   });
 
+  // 10b. Logger (Логгер)
+  CL.registerWidget({
+    type: 'logger', title: 'Логгер', icon: 'logger',
+    description: 'Поочерёдный вывод входящих текстовых сообщений со скроллом и историей последних записей.',
+    size: { w: 16, h: 12 }, minSize: { w: 6, h: 6 }, phoneFull: true,
+    tags: [{ key: 'value', label: 'Тег (сообщение)', types: ['string', 'number', 'bool'], writable: false }],
+    props: [
+      { key: 'label', label: 'Подпись', type: 'text', default: 'Логгер' },
+      { key: 'maxLines', label: 'Макс. сообщений', type: 'number', default: 100, min: 10, max: 500, step: 10 },
+      { key: 'showTime', label: 'Показывать время', type: 'bool', default: true },
+      { key: 'fontSize', label: 'Размер шрифта, px', type: 'number', default: 12, min: 9, max: 24, step: 1 }
+    ],
+    create: function (ctx) {
+      var p = ctx.props, root = el('div', 'cl-logger');
+      var head = el('div', 'cl-log-head');
+      var lbl = el('div', 'cl-label', p.label || 'Логгер');
+      var clr = el('button', 'cl-log-clr', '\u00d7');
+      clr.type = 'button';
+      clr.title = 'Очистить';
+      head.appendChild(lbl);
+      head.appendChild(clr);
+      root.appendChild(head);
+
+      var list = el('div', 'cl-log-list');
+      if (isNum(p.fontSize) && p.fontSize > 0) list.style.fontSize = Math.max(9, Math.min(24, p.fontSize)) + 'px';
+      root.appendChild(list);
+
+      var maxLines = isNum(p.maxLines) ? Math.max(10, Math.min(500, p.maxLines | 0)) : 100;
+      var lastVal = null;
+      var emptyEl = null;
+
+      function showEmpty() {
+        list.textContent = '';
+        emptyEl = el('div', 'cl-log-empty', 'Ожидание сообщений\u2026');
+        list.appendChild(emptyEl);
+      }
+      function pad2(n) { return n < 10 ? '0' + n : String(n); }
+      function append(msg) {
+        var stick = (list.scrollHeight - list.scrollTop - list.clientHeight) <= 24;
+        if (emptyEl && emptyEl.parentNode === list) {
+          list.removeChild(emptyEl);
+          emptyEl = null;
+        }
+        var row = el('div', 'cl-log-row');
+        if (p.showTime !== false) {
+          var d = new Date();
+          row.appendChild(el('span', 'cl-log-ts', pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds())));
+        }
+        row.appendChild(document.createTextNode(msg));
+        list.appendChild(row);
+        while (list.childNodes.length > maxLines) list.removeChild(list.firstChild);
+        if (stick) list.scrollTop = list.scrollHeight;
+      }
+
+      showEmpty();
+      clr.addEventListener('click', function () {
+        lastVal = null;
+        showEmpty();
+      });
+
+      return {
+        el: root,
+        update: function (v) {
+          var x = v.value;
+          if (!x || !x.name) { setState(root, 'good', 'off'); return; }
+          if (x.quality === 'bad') { setState(root, 'bad', 'off'); return; }
+          setState(root, x.quality, 'off');
+          if (x.value == null) return;
+          var s = String(x.value);
+          if (s === '') { lastVal = ''; return; }
+          if (s === lastVal) return;
+          lastVal = s;
+          append(s);
+        }
+      };
+    }
+  });
+
   // 11. Text Input (Ввод текста)
   CL.registerWidget({
     type: 'text_input', title: 'Ввод текста', icon: 'text_input',

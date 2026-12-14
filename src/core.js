@@ -65,7 +65,8 @@
     icon: '<path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z"/>',
     shape: '<rect x="4" y="4" width="7" height="7"/><circle cx="16.5" cy="16.5" r="3.5"/>',
     image: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 4"/><circle cx="8.5" cy="9.5" r="1.2"/>',
-    net: '<path d="M3 9a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 17a3 3 0 0 1 4 0"/><circle cx="12" cy="19.5" r="1"/>'
+    net: '<path d="M3 9a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 17a3 3 0 0 1 4 0"/><circle cx="12" cy="19.5" r="1"/>',
+    logger: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/>'
   };
   CL.ICONS = {};
   Object.keys(ICON_PATHS).forEach(function (k) {
@@ -78,7 +79,7 @@
     lamp: 'lamp', button: 'button', number: 'number', setpoint: 'setpoint', trend: 'trend',
     switch: 'switch', slider: 'slider', gauge: 'gauge', tank: 'tank',
     text: 'text', text_input: 'text_input', select: 'select', dropdown: 'select', label: 'label', clock: 'clock',
-    icon: 'icon', shape: 'shape', image: 'image', net: 'net'
+    icon: 'icon', shape: 'shape', image: 'image', net: 'net', logger: 'logger'
   };
   CL.resolveType = function (t) {
     if (!t || typeof t !== 'string') return t;
@@ -528,6 +529,7 @@
       var ch = card.offsetHeight || 634;
       var sc = 1;
       if (isLand) sc = Math.floor(Math.max(0.45, Math.min(1, (avail - 8) / (2 * cw))) * 10000) / 10000;
+      else if (this.host.clientWidth <= 695) sc = Math.floor(Math.max(0.5, (avail - 4) / cw) * 10000) / 10000;
       else if (avail < cw) sc = Math.floor(Math.max(0.5, avail / cw) * 10000) / 10000;
       if (Math.abs(sc - 1) > 0.001) {
         card.style.transformOrigin = 'top left';

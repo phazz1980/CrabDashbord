@@ -319,7 +319,7 @@
     return -1;
   }
   function tagMetaText(t) {
-    var tp = t.type === 'bool' ? 'bool' : t.type === 'string' ? 'строка' : 'число';
+    var tp = t.type === 'bool' ? 'bool' : t.type === 'string' ? 'строка' : (t.cType === 'int' ? 'int' : 'float');
     return tp + (t.writable ? ' · RW' : '');
   }
   function deleteTagAt(idx) {
@@ -433,12 +433,15 @@
       $('tagName').focus();
       return;
     }
+    var prevTag = isNum(editIdx) ? model.tags[editIdx] : null;
     var type = $('tagType').value;
     var writable = $('tagWritable').checked;
     var pageVal = parseInt($('tagPage').value, 10);
     var nextTag = { name: name, type: type, writable: writable };
+    if (prevTag && prevTag.outputOnly) nextTag.outputOnly = true;
     if (isFinite(pageVal) && pageVal >= 0 && pageVal < model.pages.length) nextTag.page = pageVal;
     if (type === 'number') {
+      if (prevTag && prevTag.cType) nextTag.cType = prevTag.cType;
       var mn = parseFloat($('tagMin').value);
       var mx = parseFloat($('tagMax').value);
       if (isFinite(mn)) nextTag.min = mn;
@@ -1144,9 +1147,27 @@
           });
           typeSel.value = tagObj.type;
           typeSel.addEventListener('change', function () {
-            change(function () { tagObj.type = typeSel.value; }, null, { tags: true, check: true });
+            change(function () {
+              tagObj.type = typeSel.value;
+              if (tagObj.type !== 'number') delete tagObj.cType;
+            }, null, { tags: true, check: true });
+            renderPropsDialog();
           });
           body.appendChild(field('Тип сигнала', typeSel));
+        }
+
+        if (tagObj && tagObj.type === 'number') {
+          var cTypeSel = el('select');
+          [['float', 'Дробное (float)'], ['int', 'Целое (int)']].forEach(function (pair) {
+            var o = el('option', '', pair[1]);
+            o.value = pair[0];
+            cTypeSel.appendChild(o);
+          });
+          cTypeSel.value = tagObj.cType === 'int' ? 'int' : 'float';
+          cTypeSel.addEventListener('change', function () {
+            change(function () { tagObj.cType = cTypeSel.value; }, null, { tags: true, check: true });
+          });
+          body.appendChild(field('Тип числа', cTypeSel));
         }
 
         if (tagObj && s.writable) {

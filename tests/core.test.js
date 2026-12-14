@@ -22,14 +22,14 @@ function loadCore() {
 describe('CrabLogic Widgets core & manifests', () => {
   const CL = loadCore();
 
-  it('registers all 17 widgets with valid manifests and SVG icons', () => {
+  it('registers all 19 widgets with valid manifests and SVG icons', () => {
     const manifests = CL.getManifests();
     const expected = [
       'lamp', 'button', 'number', 'setpoint', 'trend',
       'switch', 'slider', 'gauge', 'tank', 'text',
-      'text_input', 'label', 'clock', 'icon', 'shape', 'image', 'net',
+      'text_input', 'select', 'logger', 'label', 'clock', 'icon', 'shape', 'image', 'net',
     ];
-    assert.equal(manifests.length, 17);
+    assert.equal(manifests.length, 19);
     const byType = new Map(manifests.map((m) => [m.type, m]));
     for (const t of expected) {
       const m = byType.get(t);
@@ -56,6 +56,8 @@ describe('CrabLogic Widgets core & manifests', () => {
       web_tank: 'tank',
       web_text: 'text',
       web_text_input: 'text_input',
+      web_select: 'select',
+      web_logger: 'logger',
       web_label: 'label',
       web_clock: 'clock',
       web_icon: 'icon',
@@ -226,5 +228,74 @@ describe('Panel write hold', () => {
     self._holdUntil.t = Date.now() - 1;
     P.update.call(self, { t: 0 });
     assert.equal(self.states.t.value, 0, 'accepted after hold');
+  });
+});
+
+describe('Logger widget', () => {
+  it('appends sequential messages, deduplicates repeats, allows re-log after empty, and trims to maxLines', () => {
+    const makeNode = (tag, text = '') => {
+      const n = {
+        tagName: tag,
+        className: '',
+        style: {},
+        childNodes: [],
+        parentNode: null,
+        scrollHeight: 100,
+        scrollTop: 100,
+        clientHeight: 100,
+        _text: text,
+        set textContent(v) {
+          this._text = String(v);
+          this.childNodes = [];
+        },
+        get textContent() {
+          return this.childNodes.length ? this.childNodes.map((c) => c.textContent).join('') : this._text;
+        },
+        get firstChild() { return this.childNodes[0] || null; },
+        appendChild(c) { c.parentNode = this; this.childNodes.push(c); return c; },
+        removeChild(c) {
+          const i = this.childNodes.indexOf(c);
+          if (i >= 0) { this.childNodes.splice(i, 1); c.parentNode = null; }
+          return c;
+        },
+        addEventListener() {},
+        classList: {
+          set: new Set(),
+          add(...cls) { cls.forEach((c) => this.set.add(c)); },
+          remove(...cls) { cls.forEach((c) => this.set.delete(c)); },
+          toggle(c, on) { if (on) this.set.add(c); else this.set.delete(c); },
+        },
+      };
+      return n;
+    };
+    const sandbox = {
+      CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } },
+      document: {
+        createElement: (t) => makeNode(t),
+        createTextNode: (txt) => makeNode('#text', txt),
+      },
+    };
+    vm.createContext(sandbox);
+    for (const name of ['core.js', 'widgets.js']) {
+      vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', name), 'utf8'), sandbox, { filename: name });
+    }
+    const inst = sandbox.CL.widgets.logger.create({
+      props: { label: 'Лог', maxLines: 10, showTime: false, fontSize: 12 },
+      bind: { value: 'LogTag' },
+    });
+    const list = inst.el.childNodes[1];
+    const send = (val, quality = 'good') => inst.update({ value: { name: 'LogTag', value: val, quality } });
+
+    send('msg-1');
+    send('msg-1'); // duplicate ignored
+    send('msg-2');
+    send(''); // empty resets lastVal without appending a row
+    send('msg-2'); // re-logged after empty
+    assert.deepEqual(list.childNodes.map((r) => r.textContent), ['msg-1', 'msg-2', 'msg-2']);
+
+    for (let i = 1; i <= 12; i++) send(`line-${i}`);
+    assert.equal(list.childNodes.length, 10);
+    assert.equal(list.childNodes[0].textContent, 'line-3');
+    assert.equal(list.childNodes[9].textContent, 'line-12');
   });
 });

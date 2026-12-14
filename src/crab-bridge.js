@@ -228,6 +228,7 @@
 
       widgets.push({
         id: b.id,
+        _crabId: b.id,
         type: clType,
         page: page,
         card: 0,
@@ -362,14 +363,34 @@
 
     var usedIds = {};
     usedIds[uiId] = true;
-    Object.keys(prevSnap.widgets).forEach(function (id) { usedIds[id] = true; });
+    var exactMatch = {};
+    (panel.widgets || []).forEach(function (w) {
+      if (prevSnap.widgets[w.id]) exactMatch[w.id] = true;
+    });
+    Object.keys(prevSnap.widgets).forEach(function (id) {
+      if (exactMatch[id]) usedIds[id] = true;
+    });
 
+    var renamedFrom = {};
     var nextWidgets = {};
     (panel.widgets || []).forEach(function (w) {
       var crabType = toCrabType(w.type);
       if (!crabType) return;
       var prev = prevSnap.widgets[w.id];
       var id = w.id;
+      if (!prev && w._crabId && prevSnap.widgets[w._crabId] && !exactMatch[w._crabId] && !renamedFrom[w._crabId] && prevSnap.widgets[w._crabId].type === crabType) {
+        var oldId = w._crabId;
+        renamedFrom[oldId] = true;
+        if (!/^[\p{L}\p{N}_-]+$/u.test(id) || usedIds[id]) {
+          id = sanitizeId(id, usedIds);
+        } else {
+          usedIds[id] = true;
+        }
+        cmds.push({ name: 'rename_block', args: { id: oldId, new_id: id } });
+        w._crabId = id;
+        w.id = id;
+        prev = prevSnap.widgets[oldId];
+      }
       if (!prev) {
         if (!/^[\p{L}\p{N}_-]+$/u.test(id) || usedIds[id]) {
           id = sanitizeId(id, usedIds);
@@ -378,6 +399,7 @@
         }
         var params = widgetToCrabParams(w, null);
         cmds.push({ name: 'add_block', args: { type: crabType, id: id, params: params } });
+        w._crabId = id;
         nextWidgets[id] = { type: crabType, params: params };
       } else {
         var nextParams = widgetToCrabParams(w, prev.params);
@@ -386,12 +408,13 @@
           cmds.push({ name: 'set_params', args: { id: id, params: changed } });
         }
         var merged = Object.assign({}, prev.params, nextParams);
+        w._crabId = id;
         nextWidgets[id] = { type: prev.type, params: merged };
       }
     });
 
     Object.keys(prevSnap.widgets).forEach(function (id) {
-      if (!nextWidgets[id]) {
+      if (!nextWidgets[id] && !renamedFrom[id]) {
         cmds.push({ name: 'remove_block', args: { id: id } });
       }
     });

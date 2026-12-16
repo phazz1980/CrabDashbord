@@ -77,19 +77,7 @@
   };
 
   function api(cmd, args) {
-    return fetch('/api/' + cmd, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(args || {})
-    })
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
-      .then(function (j) {
-        if (!j || !j.ok) throw new Error((j && j.error) || 'Ошибка команды ' + cmd);
-        return j.result;
-      });
+    return window.crabCall(cmd, args);   // WebSocket with an HTTP fallback (crab-ws.js)
   }
 
   function toCrabType(clType) {

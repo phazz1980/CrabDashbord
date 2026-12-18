@@ -43,7 +43,7 @@ describe('CrabLogic Widgets core & manifests', () => {
     }
   });
 
-  it('resolves all 17 CrabLogic web_* names via CL.resolveType', () => {
+  it('resolves all 19 CrabLogic web_* names via CL.resolveType', () => {
     const map = {
       web_led: 'lamp',
       web_button: 'button',
@@ -172,7 +172,7 @@ describe('CrabLogic Widgets core & manifests', () => {
     vm.createContext(sb);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'host-sdk.js'), 'utf8'), sb, { filename: 'host-sdk.js' });
     const hostApi = sb.window.CrabDashHost;
-    assert.equal(hostApi.version, 1);
+    assert.equal(hostApi.version, 2);
 
     let readyArg = null;
     let writeArg = null;

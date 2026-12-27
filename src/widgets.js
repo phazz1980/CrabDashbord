@@ -345,7 +345,7 @@
         list.appendChild(emptyEl);
       }
       function pad2(n) { return n < 10 ? '0' + n : String(n); }
-      function append(msg) {
+      function append(msg, ts) {
         var stick = (list.scrollHeight - list.scrollTop - list.clientHeight) <= 24;
         if (emptyEl && emptyEl.parentNode === list) {
           list.removeChild(emptyEl);
@@ -353,7 +353,7 @@
         }
         var row = el('div', 'cl-log-row');
         if (p.showTime !== false) {
-          var d = new Date();
+          var d = ts == null ? new Date() : new Date(ts);
           row.appendChild(el('span', 'cl-log-ts', pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds())));
         }
         row.appendChild(document.createTextNode(msg));
@@ -365,17 +365,19 @@
       showEmpty();
       clr.addEventListener('click', function () {
         lastVal = null;
+        if (ctx.clearLog) ctx.clearLog();
         showEmpty();
       });
 
       return {
         el: root,
+        appendEvents: function (events) { events.forEach(function (e) { append(e[1], e[0]); }); },
         update: function (v) {
           var x = v.value;
           if (!x || !x.name) { setState(root, 'good', 'off'); return; }
           if (x.quality === 'bad') { setState(root, 'bad', 'off'); return; }
           setState(root, x.quality, 'off');
-          if (x.value == null) return;
+          if (x.eventStream || x.value == null) return;
           var s = String(x.value);
           if (s === '') { lastVal = ''; return; }
           if (s === lastVal) return;

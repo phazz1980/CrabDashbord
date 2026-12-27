@@ -213,7 +213,10 @@
       <input id="propsId" class="ed-id-in" aria-label="Идентификатор">
       <button type="button" id="propsClose" class="ed-ibtn" aria-label="Закрыть">✕</button>
     </div>
-    <div id="propsBody" class="ed-propsbody"></div>
+    <div class="ed-props-layout">
+      <div id="propsBody" class="ed-propsbody"></div>
+      <section id="propsHelp" class="ed-widget-help" aria-label="Справка виджета" hidden></section>
+    </div>
     <div class="ed-row ed-dlg-foot">
       <button type="button" id="propsUnplace" title="Убрать с сетки в «Не размещённые»">Убрать с сетки</button>
       <button type="button" id="propsDup">Дублировать</button>
@@ -323,6 +326,7 @@
 <script src="src/widgets.js"></script>
 <script src="src/adapters.js"></script>
 <script src="src/demo.js"></script>
+<script src="src/widget-help.js"></script>
 <script src="src/editor.js"></script>
 <script src="src/crab-ws.js"></script>
 <script src="src/crab-bridge.js"></script>

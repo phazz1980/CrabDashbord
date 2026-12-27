@@ -365,6 +365,9 @@
     this._holdUntil = {};
     this.states = {};
     this.history = {};
+    this.eventLog = {};
+    this.streamTrendTags = {};
+    this.streamLogTags = {};
     this.instances = {};
     this.subs = {};
     this.tagMap = {};
@@ -636,6 +639,7 @@
             props: Object.assign(CL.defaultProps(w.type), w.props),
             panel: self,
             tag: function (n) { return self.tagMap[n]; },
+            clearLog: function () { delete self.eventLog[w.id]; },
             write: function (tag, value) { self._emitWrite(tag, value, w); }
           };
           var inst = def.create(ctx);
@@ -644,6 +648,7 @@
           if (w.back) inst.el.classList.add('cl-has-back');
           item.appendChild(inst.el);
           self.instances[w.id] = inst;
+          if (inst.appendEvents && self.eventLog[w.id]) inst.appendEvents(self.eventLog[w.id]);
           def.tags.forEach(function (s) {
             var n = w.bind[s.key];
             if (n) (self.subs[n] = self.subs[n] || []).push(w.id);
@@ -719,7 +724,7 @@
     var def = CL.widgets[w.type], view = {}, self = this;
     def.tags.forEach(function (s) {
       var n = w.bind[s.key], e = n ? self._effective(n) : { value: null, quality: 'bad' };
-      view[s.key] = { name: n || null, tag: n ? self.tagMap[n] : null, value: e.value, quality: e.quality };
+      view[s.key] = { name: n || null, tag: n ? self.tagMap[n] : null, value: e.value, quality: e.quality, eventStream: !!(n && self.streamLogTags && self.streamLogTags[n]) };
     });
     return view;
   };
@@ -744,6 +749,40 @@
     if (h.length > 6000) h.splice(0, 1500);
   };
 
+  // Source timestamps, not browser receipt timestamps. Adapters opt in per tag.
+  Panel.prototype.setEventStreams = function (trendTags, logTags) {
+    this.streamTrendTags = trendTags || {};
+    this.streamLogTags = logTags || {};
+  };
+
+  Panel.prototype.appendTrendSamples = function (tag, samples, gap) {
+    var h = (this.history[tag] = this.history[tag] || []), self = this;
+    if (gap && h.length) h.push([h[h.length - 1][0], null]);
+    samples.forEach(function (p) {
+      if (!Array.isArray(p) || !isNum(p[0])) return;
+      if (h.length && p[0] < h[h.length - 1][0]) return;
+      var v = p[1] === null ? null : Number(p[1]);
+      if (v !== null && !isNum(v)) return;
+      h.push([p[0], v]);
+    });
+    if (h.length > 6000) h.splice(0, h.length - 6000);
+    (this.subs[tag] || []).forEach(function (id) { self._refresh(id); });
+  };
+
+  Panel.prototype.appendLogEvents = function (tag, events) {
+    var self = this;
+    this.model.widgets.forEach(function (w) {
+      if (w.type !== 'logger' || !w.bind || w.bind.value !== tag) return;
+      var cap = Math.max(10, Math.min(500, Number(w.props && w.props.maxLines) || 100));
+      var list = (self.eventLog[w.id] = self.eventLog[w.id] || []);
+      var valid = events.filter(function (e) { return Array.isArray(e) && isNum(e[0]) && typeof e[1] === 'string'; });
+      list.push.apply(list, valid);
+      if (list.length > cap) list.splice(0, list.length - cap);
+      var inst = self.instances[w.id];
+      if (inst && inst.appendEvents) inst.appendEvents(valid);
+    });
+  };
+
   /** values: see CL.normalizeValues. Quality: 'good' | 'stale' | 'bad'. */
   Panel.prototype.update = function (values) {
     var list = CL.normalizeValues(values), now = Date.now(), touched = {}, self = this;
@@ -752,7 +791,7 @@
       if ((self._holdUntil[x.tag] || 0) > now) return;
       var q = x.quality === 'stale' || x.quality === 'bad' ? x.quality : 'good';
       self.states[x.tag] = { value: x.value, quality: q, ts: now };
-      self._record(x.tag, now, x.value, q);
+      if (!self.streamTrendTags || !self.streamTrendTags[x.tag]) self._record(x.tag, now, x.value, q);
       (self.subs[x.tag] || []).forEach(function (id) { touched[id] = 1; });
     });
     Object.keys(touched).forEach(function (id) { self._refresh(id); });
@@ -1030,9 +1069,11 @@
   });
 
   // 5. Trend (График)
+  var trendClipSerial = 0;
+  var TREND_PLAYBACK_MS = 350;
   CL.registerWidget({
     type: 'trend', title: 'График', icon: 'trend',
-    description: 'График одной или двух линий за последние N секунд. Без анимации. Перерисовывается при смене размера.',
+    description: 'График одной или двух линий за последние N секунд с плавной прокруткой.',
     size: { w: 16, h: 10 }, minSize: { w: 8, h: 6 }, phoneFull: true,
     tags: [
       { key: 'value', label: 'Тег 1', types: ['number', 'bool'], writable: false },
@@ -1061,21 +1102,26 @@
       var wrap = el('div', 'cl-plot');
       var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       wrap.appendChild(svg); root.appendChild(wrap);
-      var raf = 0, ro = null, quality = 'good';
+      var raf = 0, ro = null, io = null, quality = 'good';
+      var clipId = 'cl-trend-clip-' + (++trendClipSerial);
+      var dirty = true, visible = true, destroyed = false;
+      var anchor = null, scale = 0, moving = null, lastDraw = 0;
       function ax(v) { return Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2); }
-      function draw() {
-        raf = 0;
+      function draw(now) {
         var r = wrap.getBoundingClientRect(), W = Math.max(60, r.width), H = Math.max(40, r.height);
         svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
         var L = 44, R = 6, T = 6, B = 14, pw = W - L - R, ph = H - T - B;
-        var win = (isNum(ctx.props.window) ? ctx.props.window : 60) * 1000, now = Date.now(), t0 = now - win;
+        var win = Math.max(1000, (isNum(ctx.props.window) ? ctx.props.window : 60) * 1000), t0 = now - win;
         var series = names.map(function (n) {
-          return (ctx.panel.history[n] || []).filter(function (p) { return p[0] >= t0; });
+          var h = ctx.panel.history[n] || [], i = 0;
+          while (i < h.length && h[i][0] < t0) i++;
+          // Keep the sample before the left edge so the path is clipped, not truncated.
+          return h.slice(Math.max(0, i - 1));
         });
         var lo = ctx.props.min, hi = ctx.props.max;
         if (!isNum(lo) || !isNum(hi)) {
           var a = Infinity, b = -Infinity;
-          series.forEach(function (s) { s.forEach(function (p) { if (p[1] !== null) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); } }); });
+          series.forEach(function (s) { s.forEach(function (p) { if (p[0] >= t0 && p[1] !== null) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); } }); });
           if (a === Infinity) { a = 0; b = 1; }
           if (a === b) { a -= 1; b += 1; }
           var pad = (b - a) * 0.05;
@@ -1090,6 +1136,10 @@
             '<text class="cl-tx" x="' + (L - 4) + '" y="' + (y + 3) + '" text-anchor="end">' + ax(val) + '</text>';
         }
         out += '<text class="cl-tx" x="' + (W - R) + '" y="' + (H - 2) + '" text-anchor="end">' + Math.round(win / 1000) + ' с</text>';
+        // The fixed clip stays in place. Only the data group moves between updates.
+        out += '<defs><clipPath id="' + clipId + '"><rect x="' + L + '" y="' + T +
+          '" width="' + pw + '" height="' + ph + '"/></clipPath></defs>' +
+          '<g clip-path="url(#' + clipId + ')"><g class="cl-trend-moving">';
         series.forEach(function (s, k) {
           var seg = [];
           function flush() { if (seg.length > 1) out += '<polyline class="cl-ln cl-ln' + (k + 1) + '" points="' + seg.join(' ') + '"/>'; seg = []; }
@@ -1101,15 +1151,55 @@
           });
           flush();
         });
-        svg.innerHTML = out;
+        svg.innerHTML = out + '</g></g>';
+        moving = svg.querySelector('.cl-trend-moving');
+        anchor = now;
+        scale = pw / win;
+        dirty = false;
       }
-      function schedule() { if (!raf) raf = requestAnimationFrame(draw); }
+      function frame(t) {
+        raf = 0;
+        if (destroyed || !visible || document.hidden) return;
+        // The browser's time axis moves independently of the arrival of packets.
+        // Leave the same small playback headroom as the local graph; clip future
+        // samples and never synthesize or modify the received values.
+        var now = Date.now() - TREND_PLAYBACK_MS;
+        if (anchor === null || Math.abs(now - anchor) >= 1000 ||
+            (dirty && ((ctx.panel.opts && ctx.panel.opts.edit) || t - lastDraw >= 33))) {
+          draw(now);
+          lastDraw = t;
+        } else if (moving) {
+          moving.setAttribute('transform', 'translate(' + ((anchor - now) * scale).toFixed(3) + ' 0)');
+        }
+        // No network requests are made by this loop.
+        if (names.length && !(ctx.panel.opts && ctx.panel.opts.edit)) raf = requestAnimationFrame(frame);
+      }
+      function schedule() {
+        dirty = true;
+        if (!raf && !destroyed && visible && !document.hidden) raf = requestAnimationFrame(frame);
+      }
+      function visibilityChanged() { if (!document.hidden) schedule(); }
+      document.addEventListener('visibilitychange', visibilityChanged);
       if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(schedule); ro.observe(wrap); }
+      if (typeof IntersectionObserver !== 'undefined') {
+        io = new IntersectionObserver(function (entries) {
+          visible = entries[0].isIntersecting;
+          if (visible) schedule();
+          else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        });
+        io.observe(wrap);
+      }
       schedule();
       return {
         el: root,
         tick: schedule,
-        destroy: function () { if (ro) ro.disconnect(); if (raf) cancelAnimationFrame(raf); },
+        destroy: function () {
+          destroyed = true;
+          if (ro) ro.disconnect();
+          if (io) io.disconnect();
+          if (raf) cancelAnimationFrame(raf);
+          document.removeEventListener('visibilitychange', visibilityChanged);
+        },
         update: function (v) {
           quality = v.value.quality;
           setState(root, quality, 'off');

@@ -13,7 +13,7 @@ const norm = (x) => JSON.parse(JSON.stringify(x));
 function loadCore() {
   const sandbox = { CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } } };
   vm.createContext(sandbox);
-  for (const name of ['core.js', 'widgets.js', 'demo.js']) {
+  for (const name of ['core.js', 'widgets.js', 'demo.js', 'widget-help.js']) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', name), 'utf8'), sandbox, { filename: name });
   }
   return sandbox.CL;
@@ -21,6 +21,20 @@ function loadCore() {
 
 describe('CrabLogic Widgets core & manifests', () => {
   const CL = loadCore();
+
+  it('provides shared help for every registered widget from its actual schema', () => {
+    const manifests = CL.getManifests();
+    for (const def of manifests) {
+      const help = CL.widgetHelp.get(def.type);
+      assert.equal(help.title, def.title);
+      assert.ok(help.description && help.example, def.type + ' has description and example');
+      assert.equal(help.props.length, def.props.length, def.type + ' property count');
+      assert.equal(help.tags.length, def.tags.length, def.type + ' tag count');
+    }
+    assert.equal(CL.widgetHelp.get('__proto__'), null);
+    assert.equal(CL.widgetHelp.get(null), null);
+    assert.match(CL.widgetHelp.get('trend').example, /полученные точки/);
+  });
 
   it('registers all 19 widgets with valid manifests and SVG icons', () => {
     const manifests = CL.getManifests();
@@ -231,6 +245,29 @@ describe('Panel write hold', () => {
   });
 });
 
+describe('Source event stream', () => {
+  it('keeps all timestamped samples and separates them from latest values', () => {
+    const CL = loadCore(), P = CL.Panel.prototype;
+    const self = { opts: { writeHoldMs: 0 }, states: {}, history: {}, subs: { a: ['w'] }, _holdUntil: {},
+      _record: P._record, _refresh() {} };
+    P.setEventStreams.call(self, { a: true }, {});
+    P.update.call(self, { a: 99, b: 7 });
+    assert.equal(self.history.a, undefined);
+    assert.equal(self.history.b[0][1], 7);
+    P.appendTrendSamples.call(self, 'a', [[1000, 1], [1020, 2], [1040, 3]], false);
+    P.appendTrendSamples.call(self, 'a', [[1080, 5]], true);
+    assert.deepEqual(norm(self.history.a), [[1000, 1], [1020, 2], [1040, 3], [1040, null], [1080, 5]]);
+  });
+  it('preserves distinct repeated logger events in order', () => {
+    const CL = loadCore(), P = CL.Panel.prototype, rendered = [];
+    const self = { model: { widgets: [{ id: 'l', type: 'logger', bind: { value: 'msg' }, props: { maxLines: 10 } }] },
+      eventLog: {}, instances: { l: { appendEvents: (rows) => rendered.push(...rows) } } };
+    P.appendLogEvents.call(self, 'msg', [[1000, 'A'], [1020, 'B'], [1040, 'B']]);
+    assert.deepEqual(norm(rendered), [[1000, 'A'], [1020, 'B'], [1040, 'B']]);
+    assert.deepEqual(norm(self.eventLog.l), norm(rendered));
+  });
+});
+
 describe('Logger widget', () => {
   it('appends sequential messages, deduplicates repeats, allows re-log after empty, and trims to maxLines', () => {
     const makeNode = (tag, text = '') => {
@@ -297,5 +334,77 @@ describe('Logger widget', () => {
     assert.equal(list.childNodes.length, 10);
     assert.equal(list.childNodes[0].textContent, 'line-3');
     assert.equal(list.childNodes[9].textContent, 'line-12');
+  });
+});
+
+describe('Trend widget playback', () => {
+  it('scrolls between received samples without recreating the plot, clips data and stops when destroyed', () => {
+    let now = 100000, token = 0, builds = 0, observer;
+    const pending = new Map(), listeners = new Map();
+    const group = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+    let svg;
+    const make = tag => {
+      const n = {
+        tag, children: [], attrs: {}, style: {},
+        classList: { add() {}, remove() {} },
+        appendChild(x) { this.children.push(x); },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getBoundingClientRect() { return { width: 650, height: 300 }; },
+        querySelector() { return group; },
+        set innerHTML(v) { this.html = v; if (tag === 'svg') { builds++; group.attrs = {}; } },
+      };
+      if (tag === 'svg') svg = n;
+      return n;
+    };
+    const sandbox = {
+      Date: { now: () => now },
+      document: { hidden: false, createElement: make, createElementNS: (_, t) => make(t),
+        addEventListener: (k, fn) => listeners.set(k, fn),
+        removeEventListener: (k, fn) => { if (listeners.get(k) === fn) listeners.delete(k); } },
+      requestAnimationFrame: fn => { pending.set(++token, fn); return token; },
+      cancelAnimationFrame: id => pending.delete(id),
+      IntersectionObserver: class {
+        constructor(fn) { observer = fn; }
+        observe() {}
+        disconnect() {}
+      },
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/core.js'), 'utf8'), sandbox);
+    const history = { T: [[96000, 0], [98000, 10], [99750, null], [99800, 20], [99900, 25]] };
+    const before = norm(history);
+    const inst = sandbox.CL.widgets.trend.create({
+      bind: { value: 'T' }, props: { window: 5, min: 0, max: 100 },
+      panel: { opts: {}, history },
+    });
+    function frame(ms) {
+      now += ms;
+      const batch = [...pending.values()];
+      pending.clear();
+      batch.forEach(fn => fn(now - 100000));
+    }
+    frame(0);
+    assert.equal(builds, 1);
+    assert.match(svg.html, /clipPath/);
+    assert.equal((svg.html.match(/<polyline/g) || []).length, 2, 'disconnect separates series');
+    assert.deepEqual(norm(history), before);
+    frame(16);
+    const first = Number(group.attrs.transform.match(/translate\(([^ ]+)/)[1]);
+    frame(16);
+    const second = Number(group.attrs.transform.match(/translate\(([^ ]+)/)[1]);
+    assert.ok(second < first && first < 0, 'smooth motion even without updates');
+    assert.equal(builds, 1);
+    history.T.push([now, 30]);
+    inst.update({ value: { quality: 'good' } });
+    frame(33);
+    assert.equal(builds, 2);
+    observer([{ isIntersecting: false }]);
+    assert.equal(pending.size, 0);
+    observer([{ isIntersecting: true }]);
+    frame(16);
+    assert.equal(pending.size, 1);
+    inst.destroy();
+    assert.equal(pending.size, 0);
+    assert.equal(listeners.size, 0);
   });
 });

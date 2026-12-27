@@ -305,7 +305,7 @@
     {
       "type": "trend",
       "title": "График",
-      "description": "График одной или двух линий за последние N секунд. Без анимации. Перерисовывается при смене размера.",
+      "description": "График одной или двух линий за последние N секунд с плавной прокруткой.",
       "icon": "trend",
       "iconSvg": "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 3v18h18M6 15l4-5 4 3 5-7\"/></svg>",
       "defaultLayer": 0,

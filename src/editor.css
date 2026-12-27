@@ -313,12 +313,45 @@ details.ed-taggrp:not([open]) > .ed-taggrp-h::before { transform: rotate(-90deg)
 
 /* dialogs + context menu + toast */
 .ed-dlg {
-  border: 1px solid var(--e-line); border-radius: 10px; padding: 10px 14px;
+  border: 1px solid var(--e-line); border-radius: 4px; padding: 10px 14px;
   width: min(410px, 94vw); max-width: 94vw; max-height: 86vh; overflow: auto;
   background: var(--e-surface); color: var(--e-text);
   box-shadow: 0 12px 32px rgba(15, 23, 42, .22);
 }
 .ed-propsdlg { width: min(440px, 94vw); }
+/* The CrabLogic embed puts help alongside the properties within the same dialog. */
+.ed-props-layout { display: contents; }
+.ed-propsdlg.ed-with-help {
+  width: min(1024px, calc(100vw - 24px)); max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px); overflow: hidden;
+}
+.ed-with-help #propsForm { display: flex; flex-direction: column; max-height: calc(100vh - 46px); min-height: 0; }
+.ed-with-help .ed-props-layout {
+  display: grid; grid-template-columns: minmax(280px, 24rem) minmax(0, 1fr);
+  gap: 12px; min-height: 0; flex: 1 1 auto;
+}
+.ed-with-help .ed-propsbody { min-width: 0; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.ed-widget-help[hidden] { display: none; }
+.ed-widget-help {
+  min-width: 0; min-height: 0; overflow: auto; border-left: 1px solid var(--e-line);
+  padding: 0 0 0 12px; color: var(--e-text); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.ed-widget-help h3 { font-size: 16px; margin: 0 0 8px; font-weight: 700; white-space: normal; }
+.ed-widget-help h4 { font-size: 14px; margin: 12px 0 6px; font-weight: 600; }
+.ed-widget-help h5 { font-size: 14px; margin: 10px 0 4px; }
+.ed-widget-help p { margin: 0 0 8px; }
+.ed-widget-help ul, .ed-widget-help ol { padding-left: 20px; margin: 0 0 8px; }
+.ed-widget-help code { background: var(--e-card); border-radius: 4px; padding: 1px 4px; font-size: .85em; }
+.ed-widget-help pre { background: var(--e-card); border-radius: 4px; padding: 8px; margin: 0 0 8px; overflow-x: auto; }
+.ed-widget-help pre code { background: transparent; padding: 0; }
+.ed-widget-help table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 0 0 8px; }
+.ed-widget-help td, .ed-widget-help th { border: 1px solid var(--e-line); padding: 4px 6px; text-align: left; vertical-align: top; }
+.ed-widget-help a { color: inherit; text-decoration: underline; }
+@media (max-width: 680px) {
+  .ed-with-help .ed-props-layout { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .ed-with-help .ed-propsbody { overflow: visible; padding-right: 0; }
+  .ed-widget-help { overflow: visible; border-left: 0; border-top: 1px solid var(--e-line); padding: 8px 0 0; }
+}
 .ed-tagdlg { width: min(400px, 94vw); }
 .ed-dlg::backdrop { background: rgba(15, 23, 42, .35); }
 .ed-dlg h3 { margin: 0 0 6px; font-size: 14px; }
@@ -327,9 +360,9 @@ details.ed-taggrp:not([open]) > .ed-taggrp-h::before { transform: rotate(-90deg)
 .ed-dlg.is-single-id .ed-dlg-head { justify-content: center; }
 .ed-dlg.is-single-id #propsClose { display: none; }
 .ed-id-in { flex: 1; font-family: monospace; font-size: 11.5px; padding: 3px 6px; }
-.ed-dlg input:not([type="checkbox"]), .ed-dlg select { padding: 3px 7px; border-radius: 6px; font-size: 12.5px; height: 27px; }
+.ed-dlg input:not([type="checkbox"]), .ed-dlg select { padding: 3px 7px; border-radius: 4px; font-size: 12.5px; height: 27px; }
 .ed-dlg input[type="color"] { padding: 1px 2px; height: 27px; }
-.ed-dlg button { padding: 4px 8px; border-radius: 6px; font-size: 12.5px; }
+.ed-dlg button { padding: 4px 8px; border-radius: 4px; font-size: 12.5px; }
 .ed-dlg .ed-ibtn { width: 24px; height: 24px; padding: 0; }
 .ed-dlg .ed-mini { padding: 0 6px; height: 27px; line-height: 25px; font-size: 12px; }
 .ed-dlg .ed-f { display: grid; grid-template-columns: minmax(120px, 155px) minmax(0, 1fr); align-items: center; gap: 6px; }

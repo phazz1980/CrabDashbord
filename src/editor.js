@@ -1067,6 +1067,7 @@
     var w = propsId && find(propsId);
     if (!w) return;
     var def = CL.widgets[w.type];
+    CL.widgetHelp.show($('propsDlg'), def);
     $('propsTitle').textContent = def ? def.title : w.type;
     var singleIdTag = !!CL.singleIdTag;
     $('propsDlg').classList.toggle('is-single-id', singleIdTag);

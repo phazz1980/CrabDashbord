@@ -30,33 +30,12 @@
     setpoint: 'web_input',
     trend: 'web_chart'
   };
-  var SUPPORTED_CL_TYPES = {
-    lamp: true,
-    button: true,
-    number: true,
-    setpoint: true,
-    trend: true,
-    switch: true,
-    slider: true,
-    gauge: true,
-    tank: true,
-    text: true,
-    text_input: true,
-    logger: true,
-    label: true,
-    clock: true,
-    icon: true,
-    shape: true,
-    image: true,
-    net: true
-  };
-  var WRITABLE_TYPES = {
-    button: true,
-    switch: true,
-    slider: true,
-    setpoint: true,
-    text_input: true
-  };
+  function writable(type) {
+    var def = CL.widgets[type];
+    return type === 'select' || !!(def && def.tags && def.tags.some(function (tag) {
+      return tag.key === 'value' && tag.writable;
+    }));
+  }
   var ICON_LIST = ['power', 'fan', 'valve', 'drop', 'heater', 'alert', 'temp', 'lock', 'temp', 'pump'];
   var ALIGN_LIST = ['left', 'center', 'right'];
 
@@ -82,7 +61,7 @@
 
   function toCrabType(clType) {
     var t = CL.resolveType(clType);
-    if (!SUPPORTED_CL_TYPES[t]) return null;
+    if (!Object.prototype.hasOwnProperty.call(CL.widgets, t)) return null;
     return CL_TO_TYPE[t] || ('web_' + t);
   }
 
@@ -142,6 +121,7 @@
     } else if (typeof b.caption === 'string') {
       props.label = b.caption;
     }
+    if (clType === 'select' && typeof b.options === 'string') props.options = b.options;
     if (typeof b.unit === 'string' && 'units' in props) props.units = b.unit;
     if (numOrNull(b.decimals) !== null && 'decimals' in props) props.decimals = b.decimals | 0;
     if (numOrNull(b.min) !== null && 'min' in props) props.min = b.min;
@@ -208,8 +188,8 @@
         var tagObj = {
           name: b.id,
           type: tagType,
-          writable: !!WRITABLE_TYPES[clType],
-          outputOnly: WRITABLE_TYPES[clType] ? b.output_only === true : false
+          writable: !!writable(clType),
+          outputOnly: writable(clType) ? b.output_only === true : false
         };
         if (tagType === 'number') {
           if (numOrNull(props.min) !== null) tagObj.min = props.min;
@@ -305,7 +285,7 @@
       color: typeof w.color === 'string' ? w.color : '',
       back: typeof w.back === 'string' ? w.back : ''
     };
-    if (WRITABLE_TYPES[clType]) {
+    if (writable(clType)) {
       var tagObj = widgetTagObj(w, tagsByName);
       if (tagObj) out.output_only = !!tagObj.outputOnly;
     }
@@ -315,6 +295,7 @@
     } else if (typeof p.label === 'string') {
       out.caption = p.label;
     }
+    if (typeof p.options === 'string') out.options = p.options;
     if ('units' in p && typeof p.units === 'string') out.unit = p.units;
     if ('decimals' in p && numOrNull(p.decimals) !== null) out.decimals = p.decimals | 0;
     if ('min' in p && numOrNull(p.min) !== null) out.min = p.min;

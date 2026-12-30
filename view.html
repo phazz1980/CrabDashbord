@@ -44,7 +44,6 @@
       ? ui.pages.split(';').map(function (s) { return s.trim(); }).filter(Boolean)
       : ['Главная'];
     if (!pages.length) pages = ['Главная'];
-    var WRITABLE = { button: true, switch: true, slider: true, setpoint: true, text_input: true };
     var BOOL_T = { lamp: true, button: true, switch: true, icon: true };
     var STR_T = { text: true, text_input: true };
     var tags = [], widgets = [];
@@ -55,6 +54,8 @@
       var props = CL.defaultProps(clType);
       if (clType === 'label' && typeof b.caption === 'string') props.text = b.caption;
       else if (typeof b.caption === 'string' && 'label' in props) props.label = b.caption;
+      if (clType === 'select' && typeof b.options === 'string') props.options = b.options;
+      if (b.font_size > 0 && 'fontSize' in props) props.fontSize = b.font_size;
       if (typeof b.unit === 'string' && 'units' in props) props.units = b.unit;
       if (typeof b.decimals === 'number' && 'decimals' in props) props.decimals = b.decimals | 0;
       if (typeof b.min === 'number' && 'min' in props) props.min = b.min;
@@ -63,7 +64,7 @@
       var bind = {};
       if (Array.isArray(def.tags) && def.tags.length > 0) {
         var tt = BOOL_T[clType] ? 'bool' : (STR_T[clType] ? 'string' : 'number');
-        tags.push({ name: b.id, type: tt, writable: !!WRITABLE[clType] });
+        tags.push({ name: b.id, type: tt, writable: clType === 'select' || def.tags.some(function (tag) { return tag.key === 'value' && tag.writable; }) });
         bind.value = b.id;
       }
       var placed = (b.row | 0) >= 1;
